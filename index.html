@@ -48,6 +48,8 @@
   .badge.good { background:var(--good-bg); color:var(--good); }
   .badge.warn { background:var(--warn-bg); color:var(--warn); }
   .badge.bad { background:var(--bad-bg); color:var(--bad); }
+  .badge.next { background:#e8efff; color:#1f3a8a; }
+  .call { margin-top:4px; font-weight:700; color:var(--bad); }
   .tabs { display:flex; gap:6px; overflow-x:auto; padding:4px 0 8px; -webkit-overflow-scrolling:touch; }
   .tabs button { flex:none; background:#fff; color:var(--ink); border:1px solid var(--line); min-height:40px; padding:8px 14px; }
   .tabs button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
@@ -598,6 +600,19 @@ function loadCheckin(holder, sport) {
 }
 
 // ---- matches tab
+// Match status shown to everyone: Up next -> Players called -> In progress -> Finished.
+function statusBadge(f) {
+  if (f.status === 'Done') return el('span', { class: 'badge good', text: 'Finished' });
+  if (f.status === 'Live') return el('span', { class: 'badge warn', text: 'In progress' });
+  if (f.calledAt) return el('span', { class: 'badge bad', text: 'Players called' });
+  if (f.upNext) return el('span', { class: 'badge next', text: 'Up next' });
+  return el('span', { class: 'badge', text: 'Scheduled' });
+}
+function callLine(f) {
+  if (f.status !== 'Scheduled' || !f.calledAt) return null;
+  return el('div', { class: 'call', text: 'Players, please report' + (f.venue ? ' to ' + f.venue : '') + ' now.' });
+}
+
 function matchesTab(body) {
   var holder = el('div');
   var sports = committee() ? S.sports.map(function (s) { return s.code; }) : mySports();
@@ -617,15 +632,18 @@ function loadMatches(holder, sport) {
       var acts = el('div', { class: 'actions' });
       if (f.canLineupA) add(acts, el('button', { class: 'sec small', onclick: function () { lineupEditor(f, 'A', reload); } }, 'Lineup ' + f.teamAName + (f.lineupA ? ' ✓' : '')));
       if (f.canLineupB) add(acts, el('button', { class: 'sec small', onclick: function () { lineupEditor(f, 'B', reload); } }, 'Lineup ' + f.teamBName + (f.lineupB ? ' ✓' : '')));
+      if (f.canCall) add(acts, el('button', { class: f.calledAt ? 'sec small' : 'small', onclick: function (e) {
+        busy(e.currentTarget, api('match.call', { matchId: f.matchId, undo: !!f.calledAt })).then(function (x) { if (!x.ok) toast(x.error); reload(); });
+      } }, f.calledAt ? 'Undo call' : 'Call players'));
       if (f.canScore && (!f.final || r.committee) && f.status !== 'Done') add(acts, el('button', { class: 'small', onclick: function () { scoreEditor(f, reload); } }, f.status === 'Live' ? 'Continue scoring' : 'Start match'));
       if (r.committee && f.final) add(acts, el('button', { class: 'danger small', onclick: function () { reopen(f, reload); } }, 'Reopen result'));
       if (r.committee) add(acts, el('button', { class: 'sec small', onclick: function () { editFixture(f, reload); } }, 'Edit'));
       var when = [f.day, f.time, f.venue].filter(String).join(' · ');
       add(card, el('div', { class: 'fix' },
         el('div', { class: 'row' }, el('div', { class: 'teams', text: f.teamAName + ' vs ' + f.teamBName }),
-          el('div', { style: 'text-align:right;flex:none' }, el('span', { class: 'badge ' + (f.status === 'Done' ? 'good' : f.status === 'Live' ? 'warn' : ''), text: f.status }))),
+          el('div', { style: 'text-align:right;flex:none' }, statusBadge(f))),
         el('div', { class: 'sub muted', text: f.matchId + ' · ' + f.stage + (f.group && f.group !== 'RR' ? ' ' + f.group : '') + (when ? ' · ' + when : '') + (f.lockedBy ? ' · scoring: ' + f.lockedBy : '') }),
-        f.summary ? el('div', { text: f.summary }) : null, acts));
+        callLine(f), f.summary ? el('div', { text: f.summary }) : null, acts));
     });
     add(holder, card);
     add(holder, standingsCard(r.standings, sport));
@@ -652,7 +670,7 @@ function lineupEditor(f, side, reload) {
         var cur = t.current;
         var s1 = sel((cur.S1 || [])[0]), d1 = sel((cur.D || [])[0]), d2 = sel((cur.D || [])[1]), s2 = sel((cur.S2 || [])[0]);
         add(s, [el('label', { text: 'Singles 1' }), s1, el('label', { text: 'Doubles' }), d1, el('div', { style: 'height:6px' }), d2,
-          el('label', {}, 'Deciding singles ', el('span', { class: 'hint', text: '(only played if 1-1; can\'t be the Singles 1 player)' })), s2]);
+          el('label', {}, 'Singles 2 ', el('span', { class: 'hint', text: '(can\'t be the Singles 1 player)' })), s2]);
         getSlots = function () { return { S1: [s1.value], D: [d1.value, d2.value], S2: s2.value ? [s2.value] : [] }; };
       } else {
         var picked = {}; (t.current.XI || []).forEach(function (id) { picked[id] = 1; });
@@ -693,7 +711,7 @@ function scoreEditor(f, reload) {
         var prev = (r.score && r.score.rubbers) || {};
         var inputs = {};
         ['S1', 'D', 'S2'].forEach(function (slot) {
-          var label = slot === 'S1' ? 'Singles 1' : slot === 'D' ? 'Doubles' : 'Deciding singles (only if 1-1)';
+          var label = slot === 'S1' ? 'Singles 1' : slot === 'D' ? 'Doubles' : 'Singles 2';
           add(s, [el('h3', { text: label }), el('div', { class: 'hint', text: A + ': ' + names(f.teamA, slot) + ' · ' + B + ': ' + names(f.teamB, slot) }),
             el('div', { class: 'games' }, el('span'), el('b', { text: A }), el('b', { text: B }))]);
           inputs[slot] = [];
@@ -864,32 +882,49 @@ function committeeTab(body) {
 }
 
 // ---------- public results
-function renderResults() {
-  var root = clear(app());
-  add(root, el('div', { class: 'spin', text: 'Loading…' }));
+function renderResults(quiet) {
+  var root = app();
+  clearTimeout(S.resTimer);
+  if (!quiet) { clear(root); add(root, el('div', { class: 'spin', text: 'Loading…' })); }
   call('getResults').then(function (r) {
+    // Refresh every 30 seconds while the page is open, so call-ups and scores appear by themselves.
+    S.resTimer = setTimeout(function () { if (document.visibilityState !== 'hidden') renderResults(true); else renderResults.pending = true; }, 30000);
+    if (!r.ok) { if (!quiet) { clear(root); add(root, msg('bad', r.error)); } return; }
     clear(root);
-    if (!r.ok) { add(root, msg('bad', r.error)); return; }
     S.sports = r.sports;
     var cur = store('eu_res') || 'TT';
     var bar = el('div', { class: 'tabs' }), body = el('div');
     function draw() {
       clear(bar); clear(body);
       r.sports.forEach(function (s) { add(bar, el('button', { class: s.code === cur ? 'on' : '', onclick: function () { cur = s.code; store('eu_res', cur); draw(); } }, s.name)); });
+      var mine = r.fixtures.filter(function (f) { return f.sport === cur; });
+      var now = mine.filter(function (f) { return f.status === 'Live' || (f.status === 'Scheduled' && (f.calledAt || f.upNext)); });
+      if (now.length) {
+        var nc = el('div', { class: 'card' }, el('h2', { text: 'Now and next' }));
+        now.forEach(function (f) { add(nc, fixtureLine(f)); });
+        add(body, nc);
+      }
       add(body, standingsCard(r.standings[cur], cur));
       var card = el('div', { class: 'card' }, el('h2', { text: 'Fixtures and results' }));
-      r.fixtures.filter(function (f) { return f.sport === cur; }).forEach(function (f) {
-        add(card, el('div', { class: 'fix' }, el('div', { class: 'row' }, el('div', { class: 'teams', text: f.teamAName + ' vs ' + f.teamBName }),
-          el('div', { style: 'text-align:right;flex:none' }, el('span', { class: 'badge ' + (f.status === 'Done' ? 'good' : f.status === 'Live' ? 'warn' : ''), text: f.status === 'Live' ? 'Live' : f.status }))),
-          el('div', { class: 'sub muted', text: f.stage + (f.group && f.group !== 'RR' ? ' ' + f.group : '') + ([f.day, f.time, f.venue].filter(String).length ? ' · ' + [f.day, f.time, f.venue].filter(String).join(' · ') : '') }),
-          f.summary ? el('div', { text: f.summary }) : null));
-      });
+      mine.forEach(function (f) { add(card, fixtureLine(f)); });
       add(body, card);
     }
-    add(root, [bar, body, el('button', { class: 'sec full', onclick: renderResults }, 'Refresh')]);
+    var t = new Date();
+    add(root, [bar, body, el('p', { class: 'hint', style: 'text-align:center', text: 'Updates by itself every 30 seconds · last updated ' + t.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }) }),
+      el('button', { class: 'sec full', onclick: function () { renderResults(); } }, 'Refresh now')]);
     draw();
   });
 }
+function fixtureLine(f) {
+  var when = [f.day, f.time, f.venue].filter(String).join(' · ');
+  return el('div', { class: 'fix' }, el('div', { class: 'row' }, el('div', { class: 'teams', text: f.teamAName + ' vs ' + f.teamBName }),
+      el('div', { style: 'text-align:right;flex:none' }, statusBadge(f))),
+    el('div', { class: 'sub muted', text: f.stage + (f.group && f.group !== 'RR' ? ' ' + f.group : '') + (when ? ' · ' + when : '') }),
+    callLine(f), f.summary ? el('div', { text: f.summary }) : null);
+}
+document.addEventListener('visibilitychange', function () {
+  if (document.visibilityState === 'visible' && renderResults.pending) { renderResults.pending = false; renderResults(true); }
+});
 
 // ---------- boot
 if (PAGE === 'staff') { $('subtitle').textContent = 'Organizers'; renderStaff(); }
