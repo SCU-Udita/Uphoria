@@ -6,13 +6,13 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <style>
-  :root { --bg:#f6f7f9; --card:#fff; --ink:#16181d; --muted:#626a78; --line:#e3e6ec; --brand:#0b6e4f; --brand-ink:#fff;
+  :root { --bg:#f6f7f9; --card:#fff; --ink:#16181d; --muted:#626a78; --line:#e3e6ec; --brand:#0b6e4f; --brand-ink:#fff; --brand-deep:#064a35; --brand-text:#0b6e4f; --brand-soft:#e6f4ee;
           --warn:#a15c00; --warn-bg:#fff4e0; --bad:#b42318; --bad-bg:#fdecea; --good:#0b6e4f; --good-bg:#e6f4ee; --r:12px; }
   * { box-sizing:border-box; }
   [hidden] { display:none !important; }
   html,body { margin:0; background:var(--bg); color:var(--ink); font:16px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif; }
   .wrap { max-width:560px; margin:0 auto; padding:16px 16px 80px; }
-  header.top { background:var(--brand); color:var(--brand-ink); padding:14px 16px; }
+  header.top { background:linear-gradient(135deg, var(--brand), var(--brand-deep)); color:var(--brand-ink); padding:14px 16px; }
   header.top .in { max-width:560px; margin:0 auto; display:flex; align-items:center; justify-content:space-between; gap:8px; }
   header.top h1 { font-size:19px; margin:0; letter-spacing:.2px; }
   header.top small { opacity:.85; font-size:13px; }
@@ -23,7 +23,7 @@
   .hint { color:var(--muted); font-size:13px; font-weight:400; }
   input[type=text], input[type=tel], input[type=email], input[type=number], input[type=password], select, textarea {
     width:100%; font:inherit; padding:12px; border:1px solid #c9ced8; border-radius:10px; background:#fff; color:var(--ink); min-height:48px; }
-  input:focus, select:focus { outline:2px solid var(--brand); outline-offset:1px; border-color:var(--brand); }
+  input:focus, select:focus { outline:2px solid var(--brand-text); outline-offset:1px; border-color:var(--brand-text); }
   button { font:inherit; font-weight:600; border:0; border-radius:10px; padding:12px 16px; min-height:48px; cursor:pointer;
            background:var(--brand); color:var(--brand-ink); }
   button.sec { background:#eef0f4; color:var(--ink); }
@@ -36,8 +36,8 @@
   .seg { display:flex; gap:8px; }
   .seg label { flex:1; margin:0; font-weight:600; border:1px solid #c9ced8; border-radius:10px; padding:12px; text-align:center; background:#fff; }
   .seg input { position:absolute; opacity:0; pointer-events:none; }
-  .seg input:checked + span { color:var(--brand); }
-  .seg label:has(input:checked) { border-color:var(--brand); background:var(--good-bg); }
+  .seg input:checked + span { color:var(--brand-text); }
+  .seg label:has(input:checked) { border-color:var(--brand-text); background:var(--brand-soft); }
   .check { display:flex; gap:10px; align-items:flex-start; font-weight:400; }
   .check input { width:22px; height:22px; margin-top:2px; flex:none; }
   .msg { border-radius:10px; padding:12px; margin:12px 0; font-size:15px; }
@@ -52,7 +52,7 @@
   .call { margin-top:4px; font-weight:700; color:var(--bad); }
   .tabs { display:flex; gap:6px; overflow-x:auto; padding:4px 0 8px; -webkit-overflow-scrolling:touch; }
   .tabs button { flex:none; background:#fff; color:var(--ink); border:1px solid var(--line); min-height:40px; padding:8px 14px; }
-  .tabs button.on { background:var(--ink); color:#fff; border-color:var(--ink); }
+  .tabs button.on { background:var(--brand); color:var(--brand-ink); border-color:var(--brand); }
   .item { display:flex; gap:12px; align-items:center; padding:12px 0; border-top:1px solid var(--line); }
   .item:first-child { border-top:0; }
   .item .grow { flex:1; min-width:0; }
@@ -60,7 +60,7 @@
   .item .sub { color:var(--muted); font-size:13px; }
   .thumb { width:48px; height:64px; border-radius:8px; background:#e9ecf1; flex:none; object-fit:cover; display:flex; align-items:center; justify-content:center; color:var(--muted); font-size:11px; border:0; padding:0; min-height:0; }
   .preview { width:150px; height:200px; object-fit:cover; border-radius:10px; display:block; margin:10px 0; background:#e9ecf1; }
-  .idbox { font-size:30px; font-weight:800; letter-spacing:1px; color:var(--brand); margin:6px 0; }
+  .idbox { font-size:30px; font-weight:800; letter-spacing:1px; color:var(--brand-text); margin:6px 0; }
   table { width:100%; border-collapse:collapse; font-size:14px; }
   th, td { text-align:left; padding:8px 6px; border-bottom:1px solid var(--line); }
   th { color:var(--muted); font-weight:600; font-size:12px; text-transform:uppercase; letter-spacing:.3px; }
@@ -80,7 +80,33 @@
   .fix .teams { font-weight:600; }
   .actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
   .actions button { flex:none; }
-  a { color:var(--brand); }
+  a { color:var(--brand-text); }
+  .card > h2:first-child { border-left:5px solid var(--brand); padding-left:10px; }
+  .choices { display:grid; grid-template-columns:1fr 1fr; gap:8px; }
+  .choices button { background:#fff; color:var(--ink); border:2px solid var(--line); padding:8px 10px; line-height:1.25; overflow-wrap:anywhere; }
+  .choices button small { display:block; font-weight:400; font-size:12px; opacity:.8; }
+  .choices button.team { border-left:10px solid var(--team); }
+  .choices button.on { background:var(--brand); color:var(--brand-ink); border-color:var(--brand); }
+  .choices button.team.on { background:var(--team); color:var(--team-ink); border-color:var(--team); }
+  .choices button.on:disabled { opacity:1; }
+  .choices button:focus-visible { outline:3px solid var(--ink); outline-offset:2px; }
+  .teams { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+  .teams .vs { color:var(--muted); font-size:13px; font-weight:600; }
+  .chip { display:inline-block; padding:3px 10px; border-radius:8px; background:var(--team); color:var(--team-ink); font-weight:700; }
+  .dot { display:inline-block; width:12px; height:12px; border-radius:4px; background:var(--team); margin-right:7px; }
+  .when { margin:6px 0 2px; }
+  .rules h3 { font-size:15px; margin:14px 0 4px; }
+  .rules ul { margin:4px 0; padding-left:20px; }
+  .idslot { border:1px solid var(--line); border-radius:10px; padding:12px; margin:10px 0; }
+  .idslot b { display:block; font-size:14px; margin-bottom:8px; }
+  .idview { overflow:auto; max-height:60vh; border:1px solid var(--line); border-radius:10px; margin:6px 0; }
+  .idview img { display:block; width:100%; height:auto; cursor:zoom-in; }
+  .idview img.zoom { width:260%; cursor:zoom-out; }
+  .rules { max-height:300px; overflow-y:auto; border:2px solid var(--line); border-radius:10px; padding:4px 14px; background:#fff; font-size:15px; overscroll-behavior:contain; }
+  .rules li { margin:10px 0; overflow-wrap:anywhere; }
+  .rules:focus-visible { outline:3px solid var(--brand-text); }
+  .check input:disabled + span { color:var(--muted); }
+  .badge.when-badge { font-size:13px; padding:4px 10px; }
 </style>
 </head>
 <body>
@@ -124,6 +150,64 @@ function sportName(c) { var s = S.sports.filter(function (x) { return x.code ===
 function complexName(c) { var s = S.complexes.filter(function (x) { return x.code === c; })[0]; return s ? s.name : c; }
 function opt(v, t, sel) { return el('option', { value: v, selected: sel }, t); }
 
+// ---------- team colours
+// One line per team: [main colour, text on it, darker shade, readable text on white, light tint].
+// Change a team's colour here. COMMITTEE is the organizing committee.
+var THEMES = {
+  COMMITTEE: ['#0b6e4f', '#fff', '#064a35', '#0b6e4f', '#e9f5ef'],
+  UDI: ['#4d7c0f', '#fff', '#365314', '#3f6212', '#f1f8e4'],  // Udita: leaf green
+  UTO: ['#1d4ed8', '#fff', '#172e80', '#1e40af', '#ebf1fe'],  // Utopia: royal blue
+  OZO: ['#0e7490', '#fff', '#0b4a5c', '#0e6680', '#e6f6fa'],  // Ozone: teal
+  URB: ['#6b21a8', '#fff', '#43136b', '#6b21a8', '#f4ecfb'],  // Urbana: purple
+  USB: ['#facc15', '#1c1917', '#eab308', '#854d0e', '#fdf8e1'],  // Urban Sabujayan: yellow
+  UTS: ['#1e3a5f', '#fff', '#0f2038', '#1e3a5f', '#ebf0f6'],  // Utsav: navy
+  DSM: ['#c81e1e', '#fff', '#7f1414', '#b11a1a', '#fdeeee'],  // Deeshari Megacity: red
+  UTU: ['#c2410c', '#fff', '#842c08', '#a8380a', '#fdf0e8'],  // Utsav-Utsarg: orange
+  UPH: ['#be185d', '#fff', '#7d1040', '#a8145a', '#fcecf4']   // Upohar E&C: pink
+};
+var NO_TEAM = ['#e5e7eb', '#374151'];   // places not decided yet (semis, final)
+var THEME_VARS = ['--brand', '--brand-ink', '--brand-deep', '--brand-text', '--brand-soft', '--bg'];
+// Colours the whole page for a team or the committee; with no code, back to the standard look.
+function setTheme(code) {
+  var t = THEMES[code], st = document.documentElement.style;
+  THEME_VARS.forEach(function (v, i) {
+    if (t) st.setProperty(v, t[i === 5 ? 4 : i]); else st.removeProperty(v);
+  });
+}
+function teamStyle(code) { var t = THEMES[code] || NO_TEAM; return '--team:' + t[0] + ';--team-ink:' + t[1]; }
+function teamChip(code, name) { return el('span', { class: 'chip', style: teamStyle(code), text: name }); }
+function versus(f) { return el('div', { class: 'teams' }, teamChip(f.teamA, f.teamAName), el('span', { class: 'vs', text: 'vs' }), teamChip(f.teamB, f.teamBName)); }
+
+// ---------- tap-to-choose buttons (used instead of drop-down menus for sport and team)
+// set(items, value) fills it; items: { value, label, sub, team }. .value is the chosen one ('' if none).
+function chooser(id, onPick) {
+  var c = { value: '', disabled: false, node: el('div', { class: 'choices', id: id, role: 'group', 'aria-labelledby': id + '-l' }) };
+  var btns = [];
+  function paint() {
+    btns.forEach(function (b) {
+      var on = b._value === c.value;
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.disabled = c.disabled;
+    });
+  }
+  c.set = function (items, value) {
+    c.value = items.some(function (it) { return it.value === value; }) ? value : '';
+    clear(c.node);
+    btns = items.map(function (it) {
+      var b = el('button', { type: 'button', 'data-value': it.value, class: it.team ? 'team' : '', style: it.team ? teamStyle(it.team) : null, onclick: function () {
+        if (c.value === it.value) return;
+        c.value = it.value; paint(); if (onPick) onPick(c.value);
+      } }, it.label, it.sub ? el('small', { text: it.sub }) : null);
+      b._value = it.value;
+      add(c.node, b);
+      return b;
+    });
+    paint();
+  };
+  c.lock = function () { c.disabled = true; paint(); };
+  return c;
+}
+function chooserLabel(c, text) { return el('label', { id: c.node.id + '-l' }, text); }
+
 // A request that gets no answer in this time gives up, so buttons never stay on "Please wait…".
 var TIMEOUT_MS = 40000;
 var TIMEOUT_MSG = 'Network problem: the server didn\'t answer in time. Check your connection. If you were saving something, refresh to see whether it went through before trying again.';
@@ -138,7 +222,7 @@ function call(fn) {
       .then(function (r) { if (!r.ok) throw new Error('HTTP ' + r.status); return r.json(); })
       .then(function (res) { return res || { ok: false, error: 'No response' }; })
       .catch(net);
-    return withTimeout(p, function () { if (ctl) ctl.abort(); });
+    return withTimeout(p, function () { if (ctl) ctl.abort(); }, fn);
   }
   p = new Promise(function (resolve) {
     var r = google.script.run
@@ -146,11 +230,13 @@ function call(fn) {
       .withFailureHandler(function (err) { resolve(net(err)); });
     r[fn].apply(r, args);
   });
-  return withTimeout(p);
+  return withTimeout(p, null, fn);
 }
-function withTimeout(p, onTimeout) {
+// Registration and ID uploads send photos, so they get longer on a slow connection.
+var UPLOAD_TIMEOUT_MS = 120000;
+function withTimeout(p, onTimeout, fn) {
   return new Promise(function (resolve) {
-    var t = setTimeout(function () { t = null; if (onTimeout) onTimeout(); resolve({ ok: false, error: TIMEOUT_MSG }); }, TIMEOUT_MS);
+    var t = setTimeout(function () { t = null; if (onTimeout) onTimeout(); resolve({ ok: false, error: TIMEOUT_MSG }); }, fn === 'register' || fn === 'addId' ? UPLOAD_TIMEOUT_MS : TIMEOUT_MS);
     p.then(function (r) { if (t === null) return; clearTimeout(t); resolve(r); });
   });
 }
@@ -174,18 +260,34 @@ function api(action, args) {
 // data, a bar offers "Data refreshed. Tap to update." Saving anything, lineups, scoring and starting
 // a match always go to the server, the server checks every save against the live Sheet, and a
 // successful save clears the phone's copies so the next screen is fetched fresh.
-var RC = 'eu_rc1:', PH = 'eu_ph1:', RC_SEQ = 0, RC_BUSY = 0, PHOTO_MEM = {};
-var READ_ACTIONS = { 'me': 1, 'squad.list': 1, 'photo.get': 1, 'fixtures.list': 1, 'lineup.get': 1, 'users.list': 1, 'log.list': 1, 'settings.get': 1 };
+var RC = 'eu_rc1:', PH = 'eu_ph1:', RC_SEQ = 0, RC_BUSY = 0, RC_GEN = 0, PHOTO_MEM = {};
+// Copies that survive a save: team and sport lists, rules and who is logged in rarely change.
+// (They are still checked with the server each time their screen opens.)
+var RC_KEEP = { 'cfg2': 1, 'me': 1 };
+var READ_ACTIONS = { 'me': 1, 'squad.list': 1, 'photo.get': 1, 'id.get': 1, 'id.queue': 1, 'fixtures.list': 1, 'lineup.get': 1, 'users.list': 1, 'log.list': 1, 'settings.get': 1 };
 function rcGet(k) { try { var v = store(RC + k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
 function rcPut(k, v) {
   var s = JSON.stringify({ t: Date.now(), d: v });
-  if (store(RC + k, s) === null) { rcClear(); store(RC + k, s); }   // phone storage full: start over
+  store(RC + k, s);
+  if (store(RC + k) !== s) { rcClear(true); store(RC + k, s); }   // phone storage full: start over
+}
+// Quietly saves copies of screens the user is likely to tap next, one request at a time.
+// jobs: [key, fetch]. Stops if something is saved or the user logs out meanwhile.
+function prefetch(jobs) {
+  var gen = RC_GEN, i = 0;
+  (function next() {
+    if (gen !== RC_GEN || i >= jobs.length) return;
+    var key = jobs[i][0], fetch = jobs[i][1]; i++;
+    if (rcGet(key)) return next();
+    fetch().then(function (r) { if (gen !== RC_GEN || !r.ok) return; rcPut(key, r); next(); });
+  })();
 }
 function rcClear(all) {
+  RC_GEN++;
   try {
     for (var i = localStorage.length - 1; i >= 0; i--) {
       var k = localStorage.key(i);
-      if (k && (k.indexOf(RC) === 0 || (all && k.indexOf(PH) === 0))) localStorage.removeItem(k);
+      if (k && ((k.indexOf(RC) === 0 && (all || !RC_KEEP[k.slice(RC.length)])) || (all && k.indexOf(PH) === 0))) localStorage.removeItem(k);
     }
   } catch (e) {}
   if (all) PHOTO_MEM = {};
@@ -380,36 +482,139 @@ function photoPicker(onChange) {
   return el('div', {}, input, btn, preview, note);
 }
 
+// ---------- ID photos: shrink only (no cropping), long side about 1600 px, JPEG of about 200-400 KB.
+// The result stays in memory until it is sent. It is never previewed or saved on the phone.
+var ID_LONG_SIDE = 1600, ID_TARGET_BYTES = 400 * 1024;
+function jpegSize(dataUrl) { return Math.round((dataUrl.length - dataUrl.indexOf(',') - 1) * 3 / 4); }
+function processId(file) {
+  return new Promise(function (resolve, reject) {
+    if (file.type && file.type.indexOf('image/') !== 0) return reject(new Error('Please choose a photo (an image file), not a PDF or other document.'));
+    var url = URL.createObjectURL(file);
+    var img = new Image();
+    img.onload = function () {
+      var long = ID_LONG_SIDE, d, w, h;
+      var c = document.createElement('canvas');
+      for (;;) {
+        var scale = Math.min(1, long / Math.max(img.naturalWidth, img.naturalHeight));
+        w = c.width = Math.round(img.naturalWidth * scale); h = c.height = Math.round(img.naturalHeight * scale);
+        var ctx = c.getContext('2d');
+        ctx.fillStyle = '#fff'; ctx.fillRect(0, 0, w, h);
+        ctx.drawImage(img, 0, 0, w, h);
+        var q = 0.85;
+        d = c.toDataURL('image/jpeg', q);
+        while (jpegSize(d) > ID_TARGET_BYTES && q > 0.5) { q -= 0.07; d = c.toDataURL('image/jpeg', q); }
+        if (jpegSize(d) <= ID_TARGET_BYTES || long <= 1000) break;
+        long -= 200;
+      }
+      URL.revokeObjectURL(url);
+      resolve({ data: d, width: w, height: h });
+    };
+    img.onerror = function () { URL.revokeObjectURL(url); reject(new Error('Could not read that photo. Please try again.')); };
+    img.src = url;
+  });
+}
+function idSlot(id, title, onChange) {
+  var note = el('div', { class: 'hint', role: 'status' });
+  var latest = 0;
+  var input = el('input', { type: 'file', id: id, accept: 'image/*', style: 'display:none', onchange: function () {
+    var f = input.files && input.files[0]; if (!f) return;
+    var mine = ++latest;
+    note.textContent = 'Processing photo…';
+    onChange('');
+    processId(f).then(function (r) {
+      if (mine !== latest) return;
+      note.textContent = 'Photo added ✓ (' + Math.round(jpegSize(r.data) / 1024) + ' KB).';
+      btn.textContent = 'Change photo'; onChange(r.data);
+    }).catch(function (e) { if (mine === latest) { note.textContent = e.message; btn.textContent = 'Add photo'; } });
+    input.value = '';
+  } });
+  var btn = el('button', { type: 'button', class: 'sec full', 'aria-describedby': id + '-t', onclick: function () { input.click(); } }, 'Add photo');
+  return el('div', { class: 'idslot' }, el('b', { id: id + '-t', text: title }), input, btn, note);
+}
+// pick(data) is told the two images as they are added: data.idMain and data.idOther.
+function idBlock(ids) {
+  return [el('label', {}, 'Your ID ', el('span', { class: 'hint', text: '(driving licence, Aadhaar or similar; photos only)' })),
+    el('div', { class: 'hint', text: 'Your ID must show your name and your complex name. If they are on different sides, add both.' }),
+    el('div', { class: 'hint', text: 'We prefer the masked Aadhaar. If you share the full number, you do so voluntarily and at your own risk.' }),
+    idSlot('f-id-main', 'ID photo that shows your complex name (required; this may be the back of the card)', function (d) { ids.idMain = d; }),
+    idSlot('f-id-other', 'Side that shows your name (required if your name is not in the first photo)', function (d) { ids.idOther = d; })];
+}
+
 // ---------- registration
 function renderRegister() {
   var root = clear(app());
   add(root, el('div', { class: 'spin', text: 'Loading…' }));
-  cached(root, 'cfg', function () { return call('getPublicConfig'); }, function (cfg) {
+  cached(root, 'cfg2', function () { return call('getPublicConfig'); }, function (cfg) {
     clear(root);
     if (!cfg.ok) { add(root, msg('bad', cfg.error)); return; }
-    S.sports = cfg.sports; S.complexes = cfg.complexes;
-    if (!cfg.regOpen) { add(root, el('div', { class: 'card' }, el('h2', { text: 'Registration is closed' }), el('p', { text: 'Please contact your complex lead.' }))); return; }
+    S.sports = cfg.sports; S.complexes = cfg.complexes; S.rulesDoc = cfg.rulesDoc; S.rulesVersion = cfg.rulesVersion; S.regOpen = cfg.regOpen;
+    if (!cfg.regOpen) {
+      add(root, el('div', { class: 'card' }, el('h2', { text: 'Registration is closed' }), el('p', { text: 'Please contact your complex lead.' }), addIdButton(root)));
+      return;
+    }
     registerForm(root, {});
-  });
+  }, function (fresh, saved) { return fresh.rulesVersion !== saved.rulesVersion; });
+}
+
+function addIdButton(root, mobile) {
+  return el('button', { type: 'button', class: 'sec full', style: 'margin-top:8px', onclick: function () { hideRefresh(); root._rc = ++RC_SEQ; addIdForm(root, mobile); } }, 'Already registered? Add or re-send your ID');
+}
+
+// For players who registered before IDs were asked for, or were added by their complex lead.
+function addIdForm(root, prefill) {
+  clear(root);
+  setTheme();
+  var ids = {};
+  var out = el('div');
+  var mobile = el('input', { id: 'i-mobile', type: 'tel', inputmode: 'numeric', autocomplete: 'tel', value: prefill || '', maxlength: 14, placeholder: '10-digit mobile' });
+  var rules = rulesSection();
+  var submit = el('button', { type: 'submit', class: 'full', style: 'margin-top:12px' }, 'Upload ID');
+  function fail(text) { add(out, msg('bad', text)); out.scrollIntoView({ block: 'center' }); }
+  add(root, el('form', { class: 'card', novalidate: true, onsubmit: function (e) {
+    e.preventDefault(); clear(out);
+    var data = { mobile: mobile.value, idMain: ids.idMain || '', idOther: ids.idOther || '', rules: rules.checked(), rulesVersion: S.rulesVersion };
+    var miss = data.mobile.replace(/\D/g, '').length < 10 ? 'Enter your 10-digit mobile.' : (!data.idMain && !data.idOther) ? 'Add a photo of your ID that shows your complex name.' : rules.missing();
+    if (miss) return fail(miss);
+    busy(submit, call('addId', data)).then(function (r) {
+      if (!r.ok) { if (r.rulesChanged) rules.reload(); return fail(r.error); }
+      clear(root);
+      add(root, el('div', { class: 'card' }, el('h2', { text: 'ID received' }),
+        el('div', { class: 'muted', text: 'Registration number' }), el('div', { class: 'idbox', text: r.playerId }),
+        msg('good', 'The Organising Committee will verify your complex. Please carry the same ID during the event.'),
+        el('button', { class: 'sec full', onclick: function () { renderRegister(); } }, 'Done')));
+      window.scrollTo(0, 0);
+    });
+  } },
+    el('h2', { text: 'Add or re-send your ID' }),
+    el('p', { class: 'muted', text: 'For players already registered. Use the mobile number you registered with.' }),
+    el('label', { for: 'i-mobile' }, 'Mobile number'), mobile,
+    idBlock(ids), rules.node, out, submit,
+    el('button', { type: 'button', class: 'sec full', style: 'margin-top:8px', onclick: function () { renderRegister(); } }, 'Back')));
+  rules.check();
+  window.scrollTo(0, 0);
 }
 
 function registerForm(root, keep) {
   clear(root);
   var photo = '';
+  var ids = {};
   var out = el('div');
-  var complexSel = el('select', { id: 'f-complex', required: true, onchange: fillSports },
-    opt('', 'Choose your complex'), S.complexes.map(function (c) { return opt(c.code, c.name, c.code === keep.complex); }));
-  var sportSel = el('select', { id: 'f-sport', required: true });
+  var complexSel = chooser('f-complex', function (v) { setTheme(v); fillSports(); clear(out); });
+  complexSel.set(S.complexes.map(function (c) { return { value: c.code, label: c.name, team: c.code }; }), keep.complex);
+  var sportSel = chooser('f-sport', function () { clear(out); });
+  var sportNote = el('div', { class: 'hint' });
   function fillSports() {
-    clear(sportSel);
     var c = S.complexes.filter(function (x) { return x.code === complexSel.value; })[0];
-    add(sportSel, opt('', c ? 'Choose a sport' : 'Choose your complex first'));
+    var items = [];
     if (c) c.sports.forEach(function (s) {
       var sp = S.sports.filter(function (x) { return x.code === s; })[0];
-      if (sp && keep.done && keep.done.indexOf(s) >= 0) return;
-      add(sportSel, opt(s, sp ? sp.name + ' (max ' + sp.cap + ')' : s));
+      if (keep.done && keep.done.indexOf(s) >= 0) return;
+      items.push({ value: s, label: sp ? sp.name : s, sub: sp ? 'max ' + sp.cap : '' });
     });
+    sportSel.set(items, sportSel.value);
+    sportNote.textContent = !c ? 'Choose your complex first.' : items.length ? '' : 'You have registered for all your complex\'s sports.';
   }
+  setTheme(complexSel.value);
   fillSports();
   var name = el('input', { id: 'f-name', type: 'text', autocomplete: 'name', value: keep.name || '', maxlength: 60 });
   var mobile = el('input', { id: 'f-mobile', type: 'tel', inputmode: 'numeric', autocomplete: 'tel', value: keep.mobile || '', maxlength: 14, placeholder: '10-digit mobile' });
@@ -418,35 +623,93 @@ function registerForm(root, keep) {
   var gender = el('div', { class: 'seg', role: 'radiogroup', 'aria-labelledby': 'f-gender-l' }, g('M', 'Male'), g('F', 'Female'));
   var consent = el('input', { type: 'checkbox', id: 'f-consent', checked: !!keep.consent });
   var submit = el('button', { type: 'submit', class: 'full' }, 'Register');
+  var rules = rulesSection();
   var form = el('form', { class: 'card', novalidate: true, onsubmit: function (e) {
     e.preventDefault();
     clear(out);
     var gv = (form.querySelector('input[name=g]:checked') || {}).value || '';
-    var data = { complex: complexSel.value, sport: sportSel.value, name: name.value, mobile: mobile.value, email: email.value, gender: gv, photo: photo || keep.photo || '', consent: consent.checked };
+    var data = { complex: complexSel.value, sport: sportSel.value, name: name.value, mobile: mobile.value, email: email.value, gender: gv, photo: photo || keep.photo || '', consent: consent.checked,
+      idMain: ids.idMain || '', idOther: ids.idOther || '', rules: rules.checked(), rulesVersion: S.rulesVersion };
     var miss = !data.complex ? 'Choose your complex.' : !data.sport ? 'Choose a sport.' : data.name.trim().length < 2 ? 'Enter your name.' :
       data.mobile.replace(/\D/g, '').length < 10 ? 'Enter your 10-digit mobile.' : !data.gender ? 'Choose gender.' :
-      (!data.photo && !keep.playerId) ? 'Please take a selfie.' : !data.consent ? 'Please tick the consent box.' : '';
+      (!data.photo && !keep.playerId) ? 'Please take a selfie.' : (!data.idMain && !keep.hasId) ? 'Add a photo of your ID that shows your complex name.' :
+      !data.consent ? 'Please tick the consent box.' : rules.missing();
     if (miss) { add(out, msg('bad', miss)); out.scrollIntoView({ block: 'center' }); return; }
     busy(submit, call('register', data)).then(function (r) {
-      if (!r.ok) { add(out, msg('bad', r.error)); out.scrollIntoView({ block: 'center' }); return; }
-      keep = { complex: data.complex, name: r.name, mobile: data.mobile, email: data.email, gender: data.gender, consent: true, playerId: r.playerId, done: (keep.done || []).concat([data.sport]) };
+      if (!r.ok) { if (r.rulesChanged) rules.reload(); add(out, msg('bad', r.error)); out.scrollIntoView({ block: 'center' }); return; }
+      // ID images are not carried over: once the server has them they are dropped from the page.
+      keep = { complex: data.complex, name: r.name, mobile: data.mobile, email: data.email, gender: data.gender, consent: true, playerId: r.playerId, hasId: r.hasId, done: (keep.done || []).concat([data.sport]) };
+      ids = {};
       registered(root, r, keep);
     });
   } },
     el('h2', { text: keep.playerId ? 'Add another sport' : 'Player registration' }),
     el('p', { class: 'muted', text: 'Takes a minute. Your complex lead approves you after you register.' }),
-    el('label', { for: 'f-complex' }, 'Your complex'), complexSel,
-    el('label', { for: 'f-sport' }, 'Sport'), sportSel,
+    chooserLabel(complexSel, 'Your complex'), complexSel.node,
+    chooserLabel(sportSel, 'Sport'), sportSel.node, sportNote,
     el('label', { for: 'f-name' }, 'Full name'), name,
     el('label', { for: 'f-mobile' }, 'Mobile number ', el('span', { class: 'hint', text: '(this is your identity, one per person)' })), mobile,
     el('label', { id: 'f-gender-l' }, 'Gender'), gender,
     el('label', { for: 'f-email' }, 'Email ', el('span', { class: 'hint', text: '(optional)' })), email,
     keep.playerId ? null : el('label', {}, 'Selfie ', el('span', { class: 'hint', text: '(face clearly visible, so organizers know who is who)' })),
     keep.playerId ? null : photoPicker(function (d) { photo = d; clear(out); }),
-    el('label', { class: 'check', for: 'f-consent' }, consent, el('span', { text: 'I agree my name, mobile and photo can be used by the Uphoria organizers to identify players and may be shown at the event. Photos are deleted after the event.' })),
+    keep.hasId ? null : idBlock(ids),
+    el('label', { class: 'check', for: 'f-consent' }, consent, el('span', { text: 'I agree my name, mobile and photograph can be used by SCU and the organizers to identify players and may be shown at the event. SCU may keep my name, mobile and photograph after the event for as long as it considers appropriate, including for planning future editions. ID images are deleted 90 days after the event closes. You may ask SCU to delete them.' })),
+    rules.node,
     out, submit);
-  if (keep.playerId) { complexSel.disabled = true; name.readOnly = true; mobile.readOnly = true; }
+  if (keep.playerId) { complexSel.lock(); name.readOnly = true; mobile.readOnly = true; }
   add(root, form);
+  if (!keep.playerId) add(root, addIdButton(root));
+  rules.check();   // needs to be on screen to know whether the rules fit without scrolling
+}
+
+// The rules block in a form. reload() swaps in new wording without losing what has been typed or added.
+function rulesSection() {
+  var node = el('div');
+  var block;
+  function draw() { block = rulesBlock(S.rulesDoc); add(clear(node), block.nodes); }
+  draw();
+  return {
+    node: node,
+    check: function () { block.check(); },
+    checked: function () { return block.box.checked; },
+    missing: function () { return block.missing(); },
+    reload: function () {
+      call('getPublicConfig').then(function (cfg) {
+        if (!cfg.ok || !cfg.rulesDoc) return;
+        rcPut('cfg2', cfg);
+        S.rulesDoc = cfg.rulesDoc; S.rulesVersion = cfg.rulesVersion;
+        draw(); block.check();
+      });
+    }
+  };
+}
+
+// **Words** between double asterisks are shown in bold.
+function boldText(text) {
+  return String(text || '').split('**').map(function (part, i, all) { return i % 2 && i < all.length - 1 ? el('b', { text: part }) : (i % 2 ? '**' + part : part); });
+}
+
+// The participant rules in full. The declaration starts unticked every time, and stays locked until
+// the rules have been scrolled to the end.
+function rulesBlock(doc) {
+  if (!doc) return { box: { checked: false }, check: function () {}, nodes: [msg('bad', 'The participant rules could not be loaded. Refresh this page.')], missing: function () { return 'Refresh this page to load the participant rules.'; } };
+  var list = el('div', { class: 'rules', tabindex: '0', role: 'region', 'aria-labelledby': 'f-rules-l' },
+    el('p', { class: 'hint' }, boldText(doc.subtitle)),
+    doc.sections.map(function (s) { return [s[0] ? el('h3', {}, boldText(s[0])) : null, el('ul', {}, s[1].map(function (r) { return el('li', {}, boldText(r)); }))]; }));
+  var box = el('input', { type: 'checkbox', id: 'f-rules', disabled: true });
+  var note = el('div', { class: 'hint', role: 'status' });
+  function check() {
+    if (!box.disabled || !list.clientHeight) return;
+    if (list.scrollTop + list.clientHeight >= list.scrollHeight - 4) { box.disabled = false; note.textContent = ''; }
+    else note.textContent = 'Scroll to the end of the rules to unlock the tick box.';
+  }
+  list.addEventListener('scroll', check);
+  return { box: box, check: check,
+    missing: function () { return box.checked ? '' : box.disabled ? 'Scroll to the end of the participant rules, then tick the declaration.' : 'Please tick the declaration under the participant rules.'; },
+    nodes: [el('label', { id: 'f-rules-l' }, doc.title), list, note,
+      el('label', {}, doc.declarationTitle),
+      el('label', { class: 'check', for: 'f-rules', style: 'margin-top:0' }, box, el('span', {}, boldText(doc.declaration)))] };
 }
 
 function registered(root, r, keep) {
@@ -458,8 +721,10 @@ function registered(root, r, keep) {
     el('p', {}, el('b', { text: r.name }), ' · ' + r.complexName + ' · ' + r.sportName),
     r.status === 'Approved' ? msg('good', 'You are approved to play.') :
       msg('warn', 'Next step: ask your complex lead ' + r.rep + ' to approve you. Until then you can\'t be picked for a match.'),
+    r.hasId === false ? msg('warn', 'We don\'t have your ID yet. Please add it.') : null,
     el('p', { class: 'hint', text: 'Take a screenshot of this screen.' }),
-    el('button', { class: 'sec full', onclick: function () { registerForm(root, keep); } }, 'Register for another sport')));
+    el('button', { class: 'sec full', onclick: function () { registerForm(root, keep); } }, 'Register for another sport'),
+    r.hasId === false ? addIdButton(root, keep.mobile) : null));
 }
 
 // ---------- staff
@@ -476,6 +741,7 @@ function renderStaff() {
 }
 
 function loginView(err) {
+  setTheme();
   var root = clear(app());
   clear($('hdr-right'));
   var mobile = el('input', { type: 'tel', id: 'l-mobile', inputmode: 'numeric', autocomplete: 'username', placeholder: '10-digit mobile' });
@@ -494,6 +760,7 @@ function loginView(err) {
 }
 
 function changePinView(first) {
+  setTheme(myTheme());
   var root = clear(app());
   var hr = clear($('hdr-right'));
   add(hr, el('button', { class: 'sec small', onclick: function () { store('eu_tok', null); S.token = null; rcClear(true); loginView(); } }, 'Log out'));
@@ -516,8 +783,15 @@ function changePinView(first) {
 
 function has(role, pred) { return S.me.roles.some(function (r) { return r.role === role && (!pred || pred(r)); }); }
 function committee() { return has('COMMITTEE'); }
+// The committee gets the committee colour; a complex lead gets their own team's colour.
+function myTheme() {
+  if (committee()) return 'COMMITTEE';
+  var lead = S.me.roles.filter(function (r) { return r.role === 'LEAD'; })[0];
+  return lead ? lead.complex : '';
+}
 
 function staffHome() {
+  setTheme(myTheme());
   var hr = clear($('hdr-right'));
   add(hr, el('button', { class: 'sec small', style: 'margin-right:6px', onclick: function () { changePinView(false); } }, 'Change PIN'));
   add(hr, el('button', { class: 'sec small', onclick: function () { store('eu_tok', null); S.token = null; rcClear(true); loginView(); } }, 'Log out'));
@@ -555,27 +829,43 @@ function squadPairs() {
   return pairs;
 }
 
-function pickers(body, opts, onPick) {
-  var key = 'eu_pick_' + opts.id;
-  var saved = (store(key) || '').split('|');
-  var sel = el('select', { onchange: function () { store(key, sel.value); onPick(sel.value); } },
-    opts.items.map(function (it) { return opt(it.value, it.label, it.value === saved.join('|')); }));
-  add(body, el('div', { class: 'card' }, field(opts.label, sel)));
-  if (opts.items.length) onPick(sel.value);
-  else add(body, msg('warn', 'Nothing assigned to you here yet.'));
-}
-
-// ---- squads tab
+// Team buttons (only when the user manages more than one team), then that team's sport buttons.
+// The choice is remembered on the phone.
 function squadsTab(body) {
   var holder = el('div');
-  pickers(body, { id: 'squad', label: 'Squad', items: squadPairs().map(function (p) { return { value: p.complex + '|' + p.sport, label: complexName(p.complex) + ' · ' + sportName(p.sport) }; }) },
-    function (v) { var p = v.split('|'); loadSquad(holder, p[0], p[1]); });
+  var pairs = squadPairs();
+  if (!pairs.length) { add(body, msg('warn', 'Nothing assigned to you here yet.')); return; }
+  var codes = [];
+  pairs.forEach(function (p) { if (codes.indexOf(p.complex) < 0) codes.push(p.complex); });
+  var saved = (store('eu_pick_squad') || '').split('|');
+  var team = chooser('sq-team', function () { fillSports(); });
+  var sport = chooser('sq-sport', function () { show(); });
+  function show() {
+    var c = team.value, s = sport.value;
+    store('eu_pick_squad', c + '|' + s);
+    loadSquad(holder, c, s).then(function () {
+      prefetch(pairs.filter(function (p) { return p.complex === c && p.sport !== s; }).map(function (p) {
+        return ['squad|' + c + '|' + p.sport, function () { return api('squad.list', { complex: c, sport: p.sport }); }];
+      }));
+    });
+  }
+  function fillSports() {
+    var mine = pairs.filter(function (p) { return p.complex === team.value; }).map(function (p) { return p.sport; });
+    var pick = mine.indexOf(sport.value || saved[1]) >= 0 ? (sport.value || saved[1]) : mine[0];
+    sport.set(mine.map(function (s) { return { value: s, label: sportName(s) }; }), pick);
+    show();
+  }
+  team.set(codes.map(function (c) { return { value: c, label: complexName(c), team: c }; }), codes.indexOf(saved[0]) >= 0 ? saved[0] : codes[0]);
+  add(body, el('div', { class: 'card' },
+    codes.length > 1 ? [chooserLabel(team, 'Team'), team.node] : null,
+    chooserLabel(sport, codes.length > 1 ? 'Sport' : complexName(codes[0]) + ': choose a sport'), sport.node));
   add(body, holder);
+  fillSports();
 }
 
 function loadSquad(holder, complex, sport) {
   clear(holder).appendChild(el('div', { class: 'spin', text: 'Loading squad…' }));
-  cached(holder, 'squad|' + complex + '|' + sport, function () { return api('squad.list', { complex: complex, sport: sport }); }, function (r) {
+  return cached(holder, 'squad|' + complex + '|' + sport, function () { return api('squad.list', { complex: complex, sport: sport }); }, function (r) {
     clear(holder);
     if (!r.ok) { add(holder, msg('bad', r.error)); return; }
     var reload = function () { loadSquad(holder, complex, sport); };
@@ -600,11 +890,15 @@ function loadSquad(holder, complex, sport) {
           });
         }) }, 'Remove'));
       }
+      if (r.committee) add(acts, el('button', { class: 'sec small', onclick: function () { idCheck(p, reload); } }, 'ID check'));
+      var verify = p.verify || 'Pending';
       var isMe = r.me && r.me.playerId && r.me.playerId === p.playerId;
       add(card, el('div', { class: 'item' }, thumb,
         el('div', { class: 'grow' }, el('div', { class: 'name', text: p.name + (isMe ? ' (you)' : '') }),
           el('div', { class: 'sub', text: p.playerId + ' · ' + p.mobile + ' · ' + (p.gender === 'F' ? 'F' : 'M') + (p.createdBy && p.createdBy !== 'self' ? ' · added by ' + p.createdBy : '') }),
-          el('div', {}, el('span', { class: 'badge ' + (p.status === 'Approved' ? 'good' : 'warn'), text: p.status })),
+          el('div', {}, el('span', { class: 'badge ' + (p.status === 'Approved' ? 'good' : 'warn'), text: p.status }), ' ',
+            el('span', { class: 'badge ' + verifyClass(verify), text: 'ID: ' + verify })),
+          el('div', { class: 'sub', text: idState(p) }),
           acts)));
     });
     add(holder, card);
@@ -650,6 +944,74 @@ function showPhoto(p) {
   });
 }
 
+// ---- ID and verification. The images are fetched only when the committee opens this sheet,
+// are shown full width (tap to zoom) and are never kept on the phone.
+function verifyClass(v) { return v === 'Verified' ? 'good' : v === 'Not verified' ? 'bad' : 'warn'; }
+function idState(p) {
+  if (p.hasId && p.verify === 'Not verified' && p.idUploadedAt >= p.verifyAt) return 'New ID uploaded, please check again';
+  return p.hasId ? 'ID uploaded' : p.idDeleted ? 'ID images deleted' : 'No ID uploaded yet';
+}
+
+function idCheck(p, reload) {
+  modal(function (s, close) {
+    var pics = el('div');
+    var out = el('div');
+    var now = p.verify || 'Pending';
+    function pic(src, title) {
+      var img = el('img', { src: src, alt: title + ' of ' + p.name, onclick: function () { img.classList.toggle('zoom'); } });
+      return [el('h3', { text: title }), el('div', { class: 'idview' }, img)];
+    }
+    add(s, [el('h2', { text: 'ID check: ' + p.name }), el('div', { class: 'muted', text: p.playerId }),
+      el('p', {}, el('span', { class: 'badge ' + verifyClass(now), text: 'ID: ' + now })),
+      p.verifyBy ? el('div', { class: 'hint', text: 'Last set by ' + p.verifyBy + ' on ' + p.verifyAt }) : null,
+      p.idUploadedAt ? el('div', { class: 'hint', text: 'ID uploaded on ' + p.idUploadedAt }) : null,
+      pics,
+      el('div', { class: 'actions' }, ['Verified', 'Not verified', 'Pending'].map(function (v) {
+        return el('button', { class: v === 'Verified' ? 'small' : v === 'Not verified' ? 'danger small' : 'sec small', disabled: v === now, onclick: once(function (b) {
+          clear(out);
+          return busy(b, api('id.verify', { playerId: p.playerId, status: v })).then(function (r) {
+            if (!r.ok) add(out, msg('bad', r.error)); else { close(); toast(p.name + ': ' + v); reload(); }
+          });
+        }) }, v === 'Pending' ? 'Set Pending' : 'Mark ' + v);
+      })), out,
+      el('button', { class: 'sec full', style: 'margin-top:12px', onclick: close }, 'Close')]);
+    if (!p.hasId) { add(pics, el('p', { class: 'muted', text: idState(p) + '.' })); return; }
+    add(pics, el('div', { class: 'spin', text: 'Loading ID…' }));
+    api('id.get', { playerId: p.playerId }).then(function (r) {
+      if (!document.body.contains(s)) return;
+      clear(pics);
+      if (!r.ok) { add(pics, msg('bad', r.error)); return; }
+      add(pics, el('p', { class: 'hint', text: 'Tap a photo to zoom.' }));
+      if (r.idMain) add(pics, pic(r.idMain, 'Photo showing the complex name'));
+      if (r.idOther) add(pics, pic(r.idOther, 'Second photo (name side)'));
+    });
+  });
+}
+
+// Committee tab: everyone whose ID is waiting to be checked, in one place. Always read from the server.
+function idQueueCard() {
+  var card = el('div', { class: 'card' });
+  function load() {
+    add(clear(card), [el('h2', { text: 'IDs to check' }), el('div', { class: 'spin', text: 'Loading…' })]);
+    api('id.queue').then(function (r) {
+      clear(card);
+      if (!r.ok) { add(card, [el('h2', { text: 'IDs to check' }), msg('bad', r.error), el('button', { class: 'sec full', onclick: load }, 'Try again')]); return; }
+      add(card, el('h2', { text: 'IDs to check (' + r.players.length + ')' }));
+      if (!r.players.length) add(card, el('p', { class: 'muted', text: 'Nothing waiting.' }));
+      r.players.forEach(function (p) {
+        add(card, el('div', { class: 'item' }, el('div', { class: 'grow' },
+          el('div', { class: 'name', text: p.name }),
+          el('div', { class: 'sub', text: p.complexName + (p.sports ? ' · ' + p.sports : '') + ' · ' + p.playerId }),
+          p.verify === 'Not verified' ? el('span', { class: 'badge bad', text: 'Sent again after rejection' }) : null),
+          el('button', { class: 'sec small', onclick: function () { idCheck(p, load); } }, 'ID check')));
+      });
+      add(card, el('button', { class: 'sec full', style: 'margin-top:8px', onclick: load }, 'Refresh list'));
+    });
+  }
+  load();
+  return card;
+}
+
 function editPlayer(p, reload) {
   modal(function (s, close) {
     var n = el('input', { type: 'text', value: p.name, autocomplete: 'off' }), m = el('input', { type: 'tel', inputmode: 'numeric', value: p.mobile });
@@ -685,13 +1047,26 @@ function addPlayer(complex, sport, reload, me) {
 
 // ---- matches tab
 // Match status shown to everyone: Up next -> Players called -> In progress -> Finished.
+// "18:00" -> "6:00 pm"
+function time12(t) {
+  var m = /^(\d{1,2}):(\d{2})/.exec(t || '');
+  if (!m) return t || '';
+  var h = Number(m[1]);
+  return (h % 12 || 12) + ':' + m[2] + (h < 12 ? ' am' : ' pm');
+}
+function whenText(f) { return [f.day, time12(f.time)].filter(String).join(', '); }
+// A match that hasn't started shows its date and time on the badge ("Scheduled" only if neither is set).
+function waiting(f) { return f.status !== 'Done' && f.status !== 'Live' && !f.calledAt; }
 function statusBadge(f) {
   if (f.status === 'Done') return el('span', { class: 'badge good', text: 'Finished' });
   if (f.status === 'Live') return el('span', { class: 'badge warn', text: 'In progress' });
   if (f.calledAt) return el('span', { class: 'badge bad', text: 'Players called' });
-  if (f.upNext) return el('span', { class: 'badge next', text: 'Up next' });
-  return el('span', { class: 'badge', text: 'Scheduled' });
+  var when = whenText(f);
+  if (f.upNext) return el('span', { class: 'badge next when-badge', text: 'Up next' + (when ? ' · ' + when : '') });
+  return el('span', { class: 'badge when-badge', text: when || 'Scheduled' });
 }
+// Once the badge shows a status instead, the date and time move to the small line under the teams.
+function detailLine(f) { return [waiting(f) ? '' : whenText(f), f.venue].filter(String).join(' · '); }
 function callLine(f) {
   if (f.status !== 'Scheduled' || !f.calledAt) return null;
   return el('div', { class: 'call', text: 'Players, please report' + (f.venue ? ' to ' + f.venue : '') + ' now.' });
@@ -700,14 +1075,25 @@ function callLine(f) {
 function matchesTab(body) {
   var holder = el('div');
   // Everyone sees every sport: a neutral complex lead may be asked to enter any sport's results.
-  var sports = S.sports.map(function (s) { return s.code; });
-  pickers(body, { id: 'matches', label: 'Sport', items: sports.map(function (s) { return { value: s, label: sportName(s) }; }) }, function (s) { loadMatches(holder, s); });
+  var codes = S.sports.map(function (s) { return s.code; });
+  var saved = store('eu_pick_matches');
+  function show(s) {
+    loadMatches(holder, s).then(function () {
+      prefetch(codes.filter(function (x) { return x !== s; }).map(function (x) {
+        return ['fixtures|' + x, function () { return api('fixtures.list', { sport: x }); }];
+      }));
+    });
+  }
+  var sport = chooser('m-sport', function (s) { store('eu_pick_matches', s); show(s); });
+  sport.set(codes.map(function (s) { return { value: s, label: sportName(s) }; }), codes.indexOf(saved) >= 0 ? saved : codes[0]);
+  add(body, el('div', { class: 'card' }, chooserLabel(sport, 'Sport'), sport.node));
   add(body, holder);
+  show(sport.value);
 }
 
 function loadMatches(holder, sport) {
   clear(holder).appendChild(el('div', { class: 'spin', text: 'Loading…' }));
-  cached(holder, 'fixtures|' + sport, function () { return api('fixtures.list', { sport: sport }); }, function (r) {
+  return cached(holder, 'fixtures|' + sport, function () { return api('fixtures.list', { sport: sport }); }, function (r) {
     clear(holder);
     if (!r.ok) { add(holder, msg('bad', r.error)); return; }
     var reload = function () { loadMatches(holder, sport); };
@@ -723,10 +1109,10 @@ function loadMatches(holder, sport) {
       if (f.canScore && (!f.final || r.committee) && f.status !== 'Done') add(acts, el('button', { class: 'small', onclick: function () { scoreEditor(f, reload); } }, f.status === 'Live' ? 'Continue result' : 'Enter result'));
       if (r.committee && f.final) add(acts, el('button', { class: 'danger small', onclick: function () { reopen(f, reload); } }, 'Reopen result'));
       if (r.committee) add(acts, el('button', { class: 'sec small', onclick: function () { editFixture(f, reload); } }, 'Edit'));
-      var when = [f.day, f.time, f.venue].filter(String).join(' · ');
+      var when = detailLine(f);
       add(card, el('div', { class: 'fix' },
-        el('div', { class: 'row' }, el('div', { class: 'teams', text: f.teamAName + ' vs ' + f.teamBName }),
-          el('div', { style: 'text-align:right;flex:none' }, statusBadge(f))),
+        versus(f),
+        el('div', { class: 'when' }, statusBadge(f)),
         el('div', { class: 'sub muted', text: f.matchId + ' · ' + f.stage + (f.group && f.group !== 'RR' ? ' ' + f.group : '') + (when ? ' · ' + when : '') + (f.lockedBy ? ' · being entered by ' + f.lockedBy : '') }),
         callLine(f), f.summary ? el('div', { text: f.summary }) : null, acts));
     });
@@ -889,7 +1275,7 @@ function standingsCard(st, sport) {
     if (g && g !== 'RR') add(card, el('h3', { text: 'Group ' + g }));
     add(card, el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Team' }), el('th', { class: 'n', text: 'P' }), el('th', { class: 'n', text: 'W' }), el('th', { class: 'n', text: 'L' }), el('th', { class: 'n', text: cricket ? 'NRR' : '+/-' }), el('th', { class: 'n', text: 'Pts' }))),
       el('tbody', {}, st[g].map(function (t) {
-        return el('tr', {}, el('td', { text: t.name }), el('td', { class: 'n', text: t.p }), el('td', { class: 'n', text: t.w }), el('td', { class: 'n', text: t.l }),
+        return el('tr', {}, el('td', {}, el('span', { class: 'dot', style: teamStyle(t.team), 'aria-hidden': 'true' }), t.name), el('td', { class: 'n', text: t.p }), el('td', { class: 'n', text: t.w }), el('td', { class: 'n', text: t.l }),
           el('td', { class: 'n', text: cricket ? (Number(t.nrr) || 0).toFixed(2) : (t.diff > 0 ? '+' : '') + t.diff }), el('td', { class: 'n', text: t.pts }));
       }))));
   });
@@ -910,6 +1296,7 @@ function committeeTab(body) {
     var st = rs[0], us = rs[1];
     if (!st.ok) { add(body, msg('bad', st.error)); return; }
     var reload = function () { clear(body); committeeTab(body); };
+    add(body, idQueueCard());
     add(body, el('div', { class: 'card' }, el('h2', { text: 'Event controls' }),
       el('div', { class: 'item' }, el('div', { class: 'grow' }, el('div', { class: 'name', text: 'Registration' }), el('div', { class: 'sub', text: st.regOpen ? 'Open to players' : 'Closed' })),
         el('button', { class: 'sec small', onclick: once(function (b) { return busy(b, api('settings.set', { key: 'REG_OPEN', value: !st.regOpen })).then(done(reload)); }) }, st.regOpen ? 'Close' : 'Open')),
@@ -922,7 +1309,7 @@ function committeeTab(body) {
 
     var tbl = el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Complex' }), S.sports.map(function (s) { return el('th', { class: 'n', text: s.code }); }), el('th', { class: 'n', text: 'Pending' }))),
       el('tbody', {}, S.complexes.map(function (c) {
-        return el('tr', {}, el('td', { text: c.name }), S.sports.map(function (s) {
+        return el('tr', {}, el('td', {}, el('span', { class: 'dot', style: teamStyle(c.code), 'aria-hidden': 'true' }), c.name), S.sports.map(function (s) {
           return el('td', { class: 'n', text: c.sports.indexOf(s.code) >= 0 ? String(st.counts[c.code + '|' + s.code] || 0) : '–' });
         }), el('td', { class: 'n', text: String(st.pending[c.code] || 0) }));
       })));
@@ -1016,20 +1403,18 @@ function resTime(t, saved) {
 }
 function showResults(r, t, saved) {
   // Keep the reader's place: sport tabs scroll position and page scroll survive a refresh.
-  var oldBar = document.querySelector('#app .tabs');
-  var barLeft = oldBar ? oldBar.scrollLeft : 0, pageY = window.scrollY;
+  var oldBar = document.querySelector('#app .choices');
+  var pageY = window.scrollY;
   var root = clear(app());
   S.sports = r.sports;
   var codes = r.sports.map(function (s) { return s.code; });
   var cur = store('eu_res');
   if (codes.indexOf(cur) < 0) cur = codes[0];
-  var bar = el('div', { class: 'tabs', role: 'tablist', 'aria-label': 'Sport' }), body = el('div');
-  var btns = r.sports.map(function (s) {
-    return el('button', { role: 'tab', onclick: function () { cur = s.code; store('eu_res', cur); draw(); } }, s.name);
-  });
-  add(bar, btns);
+  var body = el('div');
+  var bar = chooser('r-sport', function (s) { cur = s; store('eu_res', cur); draw(); });
+  bar.node.removeAttribute('aria-labelledby'); bar.node.setAttribute('aria-label', 'Sport');
+  bar.set(r.sports.map(function (s) { return { value: s.code, label: s.name }; }), cur);
   function draw() {
-    btns.forEach(function (b, i) { var on = codes[i] === cur; b.className = on ? 'on' : ''; b.setAttribute('aria-selected', String(on)); });
     clear(body);
     var mine = r.fixtures.filter(function (f) { return f.sport === cur; });
     var now = mine.filter(function (f) { return f.status === 'Live' || (f.status === 'Scheduled' && (f.calledAt || f.upNext)); });
@@ -1044,16 +1429,15 @@ function showResults(r, t, saved) {
     if (!mine.length) add(card, el('p', { class: 'muted', text: 'No fixtures yet.' }));
     add(body, card);
   }
-  add(root, [bar, body, el('p', { id: 'res-time', class: 'hint', style: 'text-align:center', text: resTime(t, saved) }),
+  add(root, [bar.node, body, el('p', { id: 'res-time', class: 'hint', style: 'text-align:center', text: resTime(t, saved) }),
     el('button', { class: 'sec full', onclick: function () { renderResults(); } }, 'Refresh now')]);
   draw();
-  if (oldBar) { bar.scrollLeft = barLeft; window.scrollTo(0, pageY); }
+  if (oldBar) window.scrollTo(0, pageY);
 }
 function fixtureLine(f) {
-  var when = [f.day, f.time, f.venue].filter(String).join(' · ');
-  return el('div', { class: 'fix' }, el('div', { class: 'row' }, el('div', { class: 'teams', text: f.teamAName + ' vs ' + f.teamBName }),
-      el('div', { style: 'text-align:right;flex:none' }, statusBadge(f))),
-    el('div', { class: 'sub muted', text: f.stage + (f.group && f.group !== 'RR' ? ' ' + f.group : '') + (when ? ' · ' + when : '') }),
+  return el('div', { class: 'fix' }, versus(f),
+    el('div', { class: 'when' }, statusBadge(f)),
+    el('div', { class: 'sub muted', text: [f.stage + (f.group && f.group !== 'RR' ? ' ' + f.group : ''), detailLine(f)].filter(String).join(' · ') }),
     callLine(f), f.summary ? el('div', { text: f.summary }) : null);
 }
 document.addEventListener('visibilitychange', function () {
