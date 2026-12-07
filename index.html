@@ -1567,6 +1567,14 @@ function idBlock(ids, num) {
     idSlot('f-id-other', 'Side that shows your name (required if your name is not in the first photo)', function (d) { ids.idOther = d; })];
 }
 
+// Udita is the host complex: its people live on site, so they upload no ID. The ID questions hide (with a note) while Udita is chosen.
+var HOME_CX = 'UDI';
+function idArea(nodes) {
+  var box = el('div', { class: 'id-block' }, nodes);
+  var note = el('p', { class: 'hint', style: 'display:none', text: 'You are from Udita, so no ID is needed. Your complex lead\'s approval is enough.' });
+  return { node: el('div', {}, box, note), set: function (home) { box.style.display = home ? 'none' : ''; note.style.display = home ? '' : 'none'; } };
+}
+
 // Mobile field: digits only, at most 10. No maxlength: it would cut a pasted "+91 98765 43210" before the spaces are removed.
 function mobileInput(id, value) {
   var m = el('input', { id: id, type: 'tel', inputmode: 'numeric', autocomplete: 'tel', value: value || '', pattern: '[0-9]{10}', placeholder: '10-digit mobile', oninput: function () {
@@ -1671,6 +1679,7 @@ function entryRules() {
       'You must show your QR pass on your phone. Get it from "Already registered? View my QR" on this page: just type your mobile number, no PIN needed.',
       'You also get a 4-digit gate PIN. If your phone dies or the QR won\'t scan, say the PIN to the guard instead. It works exactly like the QR.',
       'You must carry the same ID you uploaded. Until the committee marks it as verified, the guard will ask to see it.',
+      'Udita residents upload no ID when registering. Your complex lead\'s approval is enough.',
       'Your face must match your selfie, so use a clear photo of your face. The guard compares the two.',
       'Please use East Gate or South Gate only, both to come in and to leave.',
       'You can\'t share your QR or PIN. It is tied to your photo and your name.']))
@@ -1706,7 +1715,7 @@ function registerForm(root, keep) {
   var photo = '', thumb = '';
   var ids = {};
   var out = el('div');
-  var complexSel = chooser('f-complex', function (v) { setTheme(v); fillSports(); clear(out); });
+  var complexSel = chooser('f-complex', function (v) { setTheme(v); fillSports(); syncHome(); clear(out); });
   complexSel.set(S.complexes.map(function (c) { return { value: c.code, label: c.name, team: c.code }; }), keep.complex);
   var sportSel = chooser('f-sport', function () { clear(out); }, true);
   var sportNote = el('div', { class: 'hint' });
@@ -1729,7 +1738,8 @@ function registerForm(root, keep) {
     applyGender();
     sportNote.textContent = !c ? 'Choose your complex first.' : items.length ? 'Tap every sport you want to play. You can pick more than one.' : 'You have registered for all your complex\'s sports.';
   }
-  var form;
+  var form, idA = null;
+  function syncHome() { if (idA) { idA.set(complexSel.value === HOME_CX); if (form) renumber(); } }
   setTheme(complexSel.value);
   var name = el('input', { id: 'f-name', type: 'text', autocomplete: 'name', value: keep.name || '', maxlength: 60 });
   var mobile = mobileInput('f-mobile', keep.mobile);
@@ -1752,6 +1762,7 @@ function registerForm(root, keep) {
     var n = 0;
     [].forEach.call(form.querySelectorAll('label'), function (l) {
       if (l.closest('.pl-only') && l.closest('.pl-only').style.display === 'none') return;
+      if (l.closest('.id-block') && l.closest('.id-block').style.display === 'none') return;
       var w = document.createTreeWalker(l, NodeFilter.SHOW_TEXT), t = w.nextNode();
       if (t && /^\d+\.\s/.test(t.nodeValue)) t.nodeValue = (++n) + '. ' + t.nodeValue.replace(/^\d+\.\s/, '');
     });
@@ -1803,6 +1814,7 @@ function registerForm(root, keep) {
     }
     return { list: list };
   }
+  if (!keep.hasId) idA = idArea(idBlock(ids, nId + '. '));
   form = el('form', { class: 'card', novalidate: true, onsubmit: function (e) {
     e.preventDefault();
     clear(out);
@@ -1812,7 +1824,7 @@ function registerForm(root, keep) {
         idMain: ids.idMain || '', idOther: ids.idOther || '', rules: skipRules || rules.checked(), rulesVersion: S.rulesVersion };
       var smiss = !sd.complex ? 'Choose the complex you are coming from.' : sd.name.trim().length < 2 ? 'Enter your name.' :
         !/^\d{10}$/.test(sd.mobile) ? 'Enter your 10-digit mobile (digits only).' : !sd.photo ? 'Please take a selfie.' :
-        !sd.idMain ? 'Add a photo of your ID.' : !sd.consent ? 'Please tick the consent box.' : (skipRules ? '' : rules.missing());
+        (!sd.idMain && sd.complex !== HOME_CX) ? 'Add a photo of your ID.' : !sd.consent ? 'Please tick the consent box.' : (skipRules ? '' : rules.missing());
       if (smiss) { add(out, msg('bad', smiss)); out.scrollIntoView({ block: 'center' }); return; }
       busy(submit, call('spectatorRegister', sd)).then(function (r) {
         if (!r.ok) { if (r.rulesChanged) { delete RULES_OK[sd.mobile]; saveRulesOk(); rules.reload(); syncRules(); } add(out, msg('bad', r.error)); out.scrollIntoView({ block: 'center' }); return; }
@@ -1827,7 +1839,7 @@ function registerForm(root, keep) {
       idMain: ids.idMain || '', idOther: ids.idOther || '', rules: skipRules || rules.checked(), rulesVersion: S.rulesVersion };
     var miss = data.name.trim().length < 2 ? 'Enter your name.' : !data.gender ? 'Choose gender.' : !data.complex ? 'Choose your complex.' : !data.sport ? 'Choose at least one sport.' :
       !/^\d{10}$/.test(data.mobile) ? 'Enter your 10-digit mobile (digits only).' :
-      (!data.photo && !keep.playerId) ? 'Please take a selfie.' : (!data.idMain && !keep.hasId) ? 'Add a photo of your ID that shows your complex name.' : '';
+      (!data.photo && !keep.playerId) ? 'Please take a selfie.' : (!data.idMain && !keep.hasId && data.complex !== HOME_CX) ? 'Add a photo of your ID that shows your complex name.' : '';
     if (!miss && nGuests) { var gr = readGuests(data.mobile); if (gr.error) miss = gr.error; else if (gr.list.length) data.guests = gr.list; }
     if (!miss) miss = !data.consent ? 'Please tick the consent box.' : (skipRules ? '' : rules.missing());
     if (miss) { add(out, msg('bad', miss)); out.scrollIntoView({ block: 'center' }); return; }
@@ -1855,7 +1867,7 @@ function registerForm(root, keep) {
     plOnly(el('label', { for: 'f-email' }, '6. Email ', el('span', { class: 'hint', text: '(optional)' })), email),
     keep.playerId ? null : el('label', {}, nSelfie + '. Selfie ', el('span', { class: 'hint', text: '(face clearly visible, so organizers know who is who)' })),
     keep.playerId ? null : photoPicker(function (d, t) { photo = d; thumb = t || ''; clear(out); }),
-    keep.hasId ? null : idBlock(ids, nId + '. '),
+    idA ? idA.node : null,
     nGuests ? plOnly(el('label', {}, nGuests + '. Bringing guests? (optional)'),
       el('div', { class: 'hint', text: 'Up to 4 guests. They are approved automatically once you are approved. No ID needed. A guest may use your mobile number.' }), guestBox, guestAdd) : null,
     el('label', { class: 'check', for: 'f-consent' }, consent, consentText),
@@ -1864,6 +1876,7 @@ function registerForm(root, keep) {
   fillSports();
   syncRules();
   applyMode();
+  syncHome();
   if (keep.playerId) { complexSel.lock(); name.readOnly = true; mobile.readOnly = true; }
   if (!keep.playerId) add(root, entryRules());
   add(root, form);
@@ -1971,7 +1984,11 @@ function spectatorForm(root) {
   setTheme();
   var photo = '', thumb = '', ids = {};
   var out = el('div');
-  var complexSel = chooser('s-complex', function (v) { setTheme(v); clear(out); });
+  var idA = idArea([el('label', {}, '5. Your ID ', el('span', { class: 'hint', text: '(driving licence, Aadhaar or similar; photos only)' })),
+    el('div', { class: 'hint', text: 'We prefer the masked Aadhaar. If you share the full number, you do so voluntarily and at your own risk.' }),
+    idSlot('s-id-main', 'ID photo that shows your name (required)', function (d) { ids.idMain = d; }),
+    idSlot('s-id-other', 'Other side of the ID (optional)', function (d) { ids.idOther = d; })]);
+  var complexSel = chooser('s-complex', function (v) { setTheme(v); idA.set(v === HOME_CX); clear(out); });
   complexSel.set(S.complexes.map(function (c) { return { value: c.code, label: c.name, team: c.code }; }), '');
   var name = el('input', { id: 's-name', type: 'text', autocomplete: 'name', maxlength: 60 });
   var mobile = mobileInput('s-mobile');
@@ -1984,7 +2001,7 @@ function spectatorForm(root) {
       idMain: ids.idMain || '', idOther: ids.idOther || '', rules: rules.checked(), rulesVersion: S.rulesVersion };
     var miss = !data.complex ? 'Choose the complex you are coming from.' : data.name.trim().length < 2 ? 'Enter your name.' :
       !/^\d{10}$/.test(data.mobile) ? 'Enter your 10-digit mobile (digits only).' : !data.photo ? 'Please take a selfie.' :
-      !data.idMain ? 'Add a photo of your ID.' : !data.consent ? 'Please tick the consent box.' : rules.missing();
+      (!data.idMain && data.complex !== HOME_CX) ? 'Add a photo of your ID.' : !data.consent ? 'Please tick the consent box.' : rules.missing();
     if (miss) { add(out, msg('bad', miss)); out.scrollIntoView({ block: 'center' }); return; }
     busy(submit, call('spectatorRegister', data)).then(function (r) {
       if (!r.ok) { if (r.rulesChanged) rules.reload(); add(out, msg('bad', r.error)); out.scrollIntoView({ block: 'center' }); return; }
@@ -1999,10 +2016,7 @@ function spectatorForm(root) {
     el('label', { for: 's-mobile' }, '3. Mobile number ', el('span', { class: 'hint', text: '(10 digits; one registration per person)' })), mobile,
     el('label', {}, '4. Selfie ', el('span', { class: 'hint', text: '(face clearly visible, so security can match you at the gate)' })),
     photoPicker(function (d) { photo = d; thumb = ''; clear(out); spectatorThumb(d).then(function (t) { if (photo === d) thumb = t; }); }),
-    el('label', {}, '5. Your ID ', el('span', { class: 'hint', text: '(driving licence, Aadhaar or similar; photos only)' })),
-    el('div', { class: 'hint', text: 'We prefer the masked Aadhaar. If you share the full number, you do so voluntarily and at your own risk.' }),
-    idSlot('s-id-main', 'ID photo that shows your name (required)', function (d) { ids.idMain = d; }),
-    idSlot('s-id-other', 'Other side of the ID (optional)', function (d) { ids.idOther = d; }),
+    idA.node,
     el('label', { class: 'check', for: 's-consent' }, consent, el('span', { text: 'I agree my name, mobile and photograph can be used by SCU and the organizers to identify spectators at the gate. ID images are deleted 90 days after the event closes. You may ask SCU to delete them.' })),
     rules.node, out, submit,
     PAGE === 'spectator' ? null : el('button', { type: 'button', class: 'sec full', style: 'margin-top:8px', onclick: function () { renderRegister(); } }, 'Back'));
@@ -2146,12 +2160,16 @@ function staffHome() {
   $('subtitle').textContent = S.me.name + ' · ' + roleLine();
   var tabs = [];
   // Gate verifiers (and complex leads, for their own spectators) get an ID tab; the committee has its queue in the Committee tab.
+  // A gate verifier's whole job is entry and IDs, so those come first and the fixtures list (a committee and lead tool) stays out of the way.
+  var gateOnly = !committee() && has('VERIFIER') && !has('LEAD');
+  if (!committee() && has('VERIFIER')) tabs.push(['pin', 'PIN entry']);
   if (!committee() && has('VERIFIER')) tabs.push(['ids', 'ID check']);
   if (committee() || has('LEAD')) tabs.push(['squads', 'Squads']);
   if (committee() || has('LEAD')) tabs.push(['spectators', 'Spectators']);
   if (!committee() && !has('VERIFIER') && has('LEAD')) tabs.push(['ids', 'Spectator IDs']);
-  tabs.push(['matches', 'Matches']);
+  if (!gateOnly) tabs.push(['matches', 'Matches']);
   if (committee()) tabs.push(['committee', 'Committee']);
+  if (committee()) tabs.push(['pin', 'PIN entry']);   // the committee can work the gate too, but lands on its own tabs first
   if (S.me.owner) tabs.push(['gate', 'Gate log']);   // the attendee list and gate log: the app owner only
   if (!S.tab || !tabs.some(function (t) { return t[0] === S.tab; })) S.tab = store('eu_tab') || tabs[0][0];
   if (!tabs.some(function (t) { return t[0] === S.tab; })) S.tab = tabs[0][0];
@@ -2161,10 +2179,12 @@ function staffHome() {
   }));
   var body = el('div');
   add(root, [bar, body]);
-  ({ squads: squadsTab, spectators: spectatorsTab, matches: matchesTab, committee: committeeTab, ids: idsTab, gate: gateTab })[S.tab](body);
+  ({ squads: squadsTab, spectators: spectatorsTab, matches: matchesTab, committee: committeeTab, ids: idsTab, gate: gateTab, pin: pinTab })[S.tab](body);
 }
 
 function gateTab(body) { add(body, attendeeCard()); }
+// PIN entry tab for gate verifiers: the same box that sits at the bottom of Match Centre (a QR scan itself opens from the phone's camera).
+function pinTab(body) { add(body, gateStaffCard()); }
 
 // ID tab for verifiers and complex leads: the same queue the committee has, limited by the server to what they may see.
 function idsTab(body) {
@@ -2628,7 +2648,7 @@ var MATCH_FILTERS = {
 };
 function matchesTab(body) {
   var holder = el('div');
-  // Everyone sees every sport: a neutral complex lead may be asked to enter any sport's results.
+  // Everyone sees every sport: the committee enters results for any sport.
   var codes = S.sports.map(function (s) { return s.code; });
   var saved = store('eu_pick_matches');
   var source = '';
@@ -2672,7 +2692,7 @@ function drawMatches(holder, sport, getFilter, r) {
   var keep = MATCH_FILTERS[getFilter()] || MATCH_FILTERS.all;
   var shown = r.fixtures.filter(function (f) { return keep(f, S.me.player); });
   var card = el('div', { class: 'card' }, el('h2', { text: 'Matches (' + shown.length + ')' }),
-    r.committee ? null : el('p', { class: 'hint', text: 'Results are entered by the committee or by a complex lead whose complex is not playing in that match.' }));
+    r.committee ? null : el('p', { class: 'hint', text: 'Results are entered by the organizing committee.' }));
   if (!shown.length) add(card, el('p', { class: 'muted', text: 'No matches here.' }));
   shown.forEach(function (f) {
     var acts = el('div', { class: 'actions' });
@@ -2964,7 +2984,7 @@ function committeeTab(body) {
     addBtn.onclick = once(function () { clear(out); return busy(addBtn, api('users.add', { role: role.value, complex: cx.value, name: n.value, mobile: m.value })).then(function (r) { if (!r.ok) add(out, msg('bad', r.error)); else { showPin(r); reload(); } }); });
     add(body, el('div', { class: 'card' }, el('h2', { text: 'Add staff' }), field('Role', role), cxF,
       field('Name', n), field('Mobile', m), out, addBtn,
-      el('p', { class: 'hint', style: 'margin-top:8px', text: 'A complex lead manages all of their complex\'s squads and lineups, and can enter results for matches their complex isn\'t playing in. A complex can have as many leads as you like; adding one doesn\'t remove the others. A gate verifier is event staff who check IDs of players and spectators; they can\'t change squads or scores. A lead or verifier who also plays needs a committee member to approve their registration. Their first PIN is the last 6 digits of their mobile; they choose their own at first login.' + (S.me.owner ? '' : ' Only the app owner can add committee members.') })));
+      el('p', { class: 'hint', style: 'margin-top:8px', text: 'A complex lead manages all of their complex\'s squads and lineups, but can\'t enter results (the committee does that). A complex can have as many leads as you like; adding one doesn\'t remove the others. A gate verifier is event staff who check IDs of players and spectators; they can\'t change squads or scores. A lead or verifier who also plays needs a committee member to approve their registration. Their first PIN is the last 6 digits of their mobile; they choose their own at first login.' + (S.me.owner ? '' : ' Only the app owner can add committee members.') })));
 
     if (us.ok) {
       var map = { COMMITTEE: 'Committee', LEAD: 'Complex lead', VERIFIER: 'Gate verifier' };
@@ -3094,8 +3114,7 @@ function showResults(r, t, saved) {
   // The mobile box is the first thing on the page; scores stay right below it. Guests and QR sit under the scores.
   add(root, [S.meCard, entryCard(), el('p', { class: 'hint res-time', style: 'margin:0 0 10px', text: resTime(t, saved) }), bar.node, el('div', { style: 'height:4px' }), body, guestsCard(),
     el('p', { class: 'hint res-time', style: 'text-align:center', text: resTime(t, saved) }),
-    el('button', { class: 'sec full', onclick: function () { renderResults(); } }, 'Refresh now'),
-    gateStaffCard()]);
+    el('button', { class: 'sec full', onclick: function () { renderResults(); } }, 'Refresh now')]);
   draw();
   if (oldBar) window.scrollTo(0, pageY);
   else if (location.hash === '#entry' && !S.entryFocused) { S.entryFocused = true; setTimeout(focusEntry, 0); }
@@ -3271,26 +3290,29 @@ function focusEntry() {
   var i = $('p-mobile'); if (i && !savedPlayer()) i.focus();
 }
 // Backend users (signed-in gate staff): type the 4-digit PIN of the person at the gate. The entry is logged
-// exactly like a QR scan. Others see only a small sign-in link.
+// exactly like a QR scan. Lives only in the PIN entry tab of the staff screen (verifiers and committee), never on a public page.
 function gateStaffCard() {
   S.token = store('eu_tok') || S.token;
   if (!S.token) return el('p', { class: 'hint', style: 'text-align:center;margin-top:18px' }, 'Gate staff? ', el('a', { href: '?p=staff' }, 'Sign in'), ' to check people in by PIN.');
   if (S.gateNode) return S.gateNode;
   var pin = el('input', { id: 'gs-pin', type: 'tel', inputmode: 'numeric', autocomplete: 'off', maxlength: '4', placeholder: '4-digit PIN', 'aria-describedby': 'gs-hint' });
   var out = el('div', { 'aria-live': 'polite' }), go = el('button', { type: 'submit' }, 'Check in');
-  S.gateNode = el('form', { class: 'card', id: 'mc-gate', novalidate: true, style: 'margin-top:18px', onsubmit: function (e) {
+  S.gateNode = el('form', { class: 'card', id: 'mc-gate', novalidate: true, style: 'margin-top:0', onsubmit: function (e) {
     e.preventDefault(); clear(out);
     if (!/^\d{4}$/.test(pin.value)) { add(out, msg('bad', 'Enter the 4-digit PIN (digits only).')); pin.focus(); return; }
     S.token = store('eu_tok') || S.token;
-    busy(go, api('gate.pin', { pin: pin.value })).then(function (r) {
+    var typed = pin.value;
+    // "Mark ID verified" on the card asks again with the same PIN: the same guard within 2 minutes is a refresh, not a second entry.
+    function again() { return api('gate.pin', { pin: typed }).then(function (x) { clear(out); if (x.ok) add(out, scanCard(x, null, again)); else add(out, msg('bad', x.error)); }); }
+    busy(go, api('gate.pin', { pin: typed })).then(function (r) {
       if (!r.ok) { add(out, msg('bad', r.error)); if (/^(Session expired|Please log in)/.test(r.error || '')) add(out, el('p', {}, el('a', { href: '?p=staff' }, 'Sign in again'))); pin.select(); return; }
-      add(out, scanCard(r, null));
+      add(out, scanCard(r, null, again));
       pin.value = ''; pin.focus();
     });
   } }, el('h2', { text: 'Gate staff: check in by PIN' }),
     el('label', { for: 'gs-pin' }, 'PIN of the person entering'),
     el('div', { class: 'row' }, el('div', { class: 'grow' }, pin), go),
-    el('p', { class: 'hint', id: 'gs-hint', text: 'For when a QR will not scan. Shows the person and logs their entry for today.' }), out);
+    el('p', { class: 'hint', id: 'gs-hint', text: 'Shows the person, logs their entry for today and lets you mark their ID verified.' }), out);
   return S.gateNode;
 }
 // Draws the QR with the name and rules onto a canvas and saves it as a PNG. If the phone will not download
@@ -3613,7 +3635,7 @@ var ATT_CSS = [
   '  body > *:not(.att-view) { display:none !important; }',
   '  .att-view { position:static; overflow:visible; }',
   '  .att-in { max-width:none; padding:0; }',
-  '  .att-tools { display:none !important; }',
+  '  .att-tools, .att-pill { display:none !important; }',
   '  .att-table { font-size:11pt; }',
   '  .att-table thead { display:table-header-group; }',
   '  .att-table th, .att-table td { border-bottom:1px solid #999; padding:4px 5px; color:#000; }',
@@ -3629,7 +3651,7 @@ function attendeeCard() {
 
 function attendeeView() {
   if (!$('att-css')) { var st = el('style', { id: 'att-css' }); st.textContent = ATT_CSS; document.head.appendChild(st); }
-  var data = null, pick = '', photos = {}, wantPhotos = false, loading = false, day = '', show = 'all';
+  var data = null, pick = '', photos = {}, wantPhotos = false, loading = false, day = '', show = 'all', addHome = false;
   var close = function () { document.removeEventListener('keydown', onKey); if (view.parentNode) view.parentNode.removeChild(view); };
   function onKey(e) { if (e.key === 'Escape' && !topModal()) close(); }
   var tools = el('div', { class: 'att-tools' });
@@ -3638,7 +3660,7 @@ function attendeeView() {
   document.body.appendChild(view);
   document.addEventListener('keydown', onKey);
 
-  function shown() { return data.people.filter(function (p) { return (!pick || p.complex === pick) && (show === 'all' || (show === 'in') === !!p.enteredAt); }); }
+  function shown() { return data.people.filter(function (p) { return (!pick || p.complex === pick) && (show === 'all' || (show === 'in') === !!p.enteredAt) && !(show === 'out' && p.assumed); }); }   // Udita is assumed present: never "not entered"
   var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
   function dayLabel(d) { var t = new Date(d + 'T00:00:00'); return isNaN(t) ? d : DOW[t.getDay()] + ' ' + t.getDate() + ' ' + MON[t.getMonth()]; }
   function hourLabel(h) { return time12(h + ':00').replace(':00', ''); }
@@ -3691,7 +3713,7 @@ function attendeeView() {
         el('td', { text: p.complexName }),
         el('td', { text: p.mobile }),
         el('td', { class: 'att-id', text: p.idVerified ? '✓ Yes' : '' }),
-        el('td', { class: 'att-in-t', text: p.enteredAt ? time12(p.enteredAt) + (p.via === 'PIN' ? ' (PIN)' : '') : '' }));
+        el('td', { class: 'att-in-t', text: p.enteredAt ? time12(p.enteredAt) + (p.via === 'PIN' ? ' (PIN)' : '') : p.assumed ? 'Resident' : '' }));
     });
     var tbl = el('table', { class: 'att-table' },
       el('thead', {}, el('tr', {}, head), el('tr', {},
@@ -3699,14 +3721,19 @@ function attendeeView() {
         el('th', { text: 'Complex' }), el('th', { text: 'Mobile' }), el('th', { text: 'ID checked' }), el('th', { text: 'Entered' }))),
       el('tbody', {}, rows));
     var st = data.stats, k = st.byKind;
-    var day1 = el('div', { class: 'att-sum att-day', style: 'font-weight:700;font-size:14px' },
-      el('span', { text: 'Could enter: ' + st.expected }), el('span', { text: 'Entered: ' + st.admitted }), el('span', { text: 'Not entered: ' + st.notYet }));
+    // Udita people live here: they are left out of the headcount, and the pill adds the approved Udita players back as present.
+    var hp = data.home ? data.home.players : 0, plus = addHome ? hp : 0;
+    var day1 = el('div', { class: 'att-sum att-day', style: 'font-weight:700;font-size:14px;align-items:center' },
+      el('span', { text: 'Could enter: ' + (st.expected + plus) }), el('span', { text: 'Entered: ' + (st.admitted + plus) }), el('span', { text: 'Not entered: ' + st.notYet }),
+      hp ? el('button', { type: 'button', class: 'sec small att-pill', 'aria-pressed': String(addHome), style: 'border-radius:99px' + (addHome ? ';background:var(--brand);color:#fff' : ''),
+        onclick: function () { addHome = !addHome; paint(); } }, (addHome ? '✓ ' : '＋ ') + data.home.name + ' playing members (' + hp + ')') : null,
+      addHome && hp ? el('span', { class: 'att-home-note', style: 'font-weight:400', text: 'Includes ' + hp + ' ' + data.home.name + ' players, assumed present.' }) : null);
     var day2 = el('div', { class: 'att-sum' },
-      el('span', { text: 'Entered by type: ' + k.Player + ' players, ' + k.Spectator + ' spectators, ' + k.Guest + ' guests' }),
+      el('span', { text: 'Entered by type: ' + (k.Player + plus) + ' players, ' + k.Spectator + ' spectators, ' + k.Guest + ' guests' }),
       el('span', { text: 'Distinct mobiles: ' + st.uniqueMobiles }),
       st.byHour.length ? el('span', { text: 'By hour: ' + st.byHour.map(function (h) { return hourLabel(h.hour) + ' ' + h.n; }).join(', ') }) : null);
     var sum = el('div', { class: 'att-sum' }, data.byComplex.filter(function (c) { return !pick || c.code === pick; }).map(function (c) {
-      return el('span', { text: c.name + ': ' + c.players + ' players, ' + c.spectators + ' spectators, ' + c.entered + ' entered' });
+      return el('span', { text: c.name + ': ' + c.players + ' players, ' + c.spectators + ' spectators, ' + (data.home && c.code === data.home.code ? 'assumed present' : c.entered + ' entered') });
     }));
     add(out, [day1, day2, sum, list.length ? el('div', { style: 'overflow-x:auto' }, tbl) : el('p', { class: 'muted', text: 'Nobody approved yet.' }),
       (data.pending.players + data.pending.spectators) ? el('p', { class: 'hint', text: 'Not on this list yet, still waiting for approval: ' + data.pending.players + ' players, ' + data.pending.spectators + ' spectators.' }) : null,
