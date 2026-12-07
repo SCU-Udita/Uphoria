@@ -107,6 +107,41 @@
   .rules:focus-visible { outline:3px solid var(--brand-text); }
   .check input:disabled + span { color:var(--muted); }
   .badge.when-badge { font-size:13px; padding:4px 10px; }
+  .choices.pills { display:flex; flex-wrap:wrap; gap:6px; }
+  .choices.pills button { border-radius:99px; min-height:40px; padding:6px 14px; }
+  /* lineup picker: slot cards on top, player pills below */
+  .pslots { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin:10px 0 4px; }
+  .pcell { position:relative; min-width:0; }
+  .pslot { width:100%; min-height:68px; padding:8px 10px; display:flex; flex-direction:column; align-items:flex-start; gap:4px; text-align:left; background:#fff; color:var(--ink); border:1px solid var(--line); border-radius:12px; }
+  .pslot.empty { border-style:dashed; border-color:#b9bfca; }
+  .pslot.on { background:var(--brand-soft); border:2px solid var(--brand); }
+  .pslot:disabled { opacity:1; }
+  .pslot .lbl { font-size:11px; font-weight:600; text-transform:uppercase; letter-spacing:.4px; color:var(--muted); }
+  .pslot .who { display:flex; align-items:center; gap:8px; min-width:0; max-width:100%; padding-right:24px; font-size:15px; min-height:32px; }
+  .pslot .nm { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pslot .face { width:32px; height:32px; font-size:12px; }
+  .px { position:absolute; top:2px; right:2px; width:36px; min-height:36px; height:36px; padding:0; border-radius:99px; background:transparent; color:var(--muted); font-size:20px; }
+  .pprompt { font-weight:600; font-size:14px; margin:10px 0 8px; }
+  .ppick { display:flex; flex-wrap:wrap; gap:8px; }
+  .pp { display:flex; align-items:center; gap:8px; min-height:48px; padding:5px 14px 5px 5px; border-radius:99px; background:#fff; color:var(--ink); border:1px solid var(--line); font-size:15px; }
+  .pp.on { background:var(--brand-soft); border:2px solid var(--brand); }
+  .pp:disabled { opacity:1; }
+  .pp.no { opacity:.35; }
+  .pp .tag { font-size:11px; font-weight:700; background:var(--brand); color:#fff; border-radius:99px; padding:2px 7px; }
+  .face { width:36px; height:36px; border-radius:99px; flex:none; overflow:hidden; display:flex; align-items:center; justify-content:center; background:#e9ecf1; color:var(--muted); font-size:13px; font-weight:700; }
+  .face img { width:100%; height:100%; object-fit:cover; }
+  .tie { padding:12px 0; border-top:1px solid var(--line); }
+  .card > h2 + .tie { border-top:0; }
+  .tie-head { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:13px; margin-bottom:6px; }
+  .tie-score { display:grid; grid-template-columns:minmax(0,1fr) auto minmax(0,1fr); align-items:center; gap:10px; }
+  .tie-score .chip { justify-self:start; }
+  .tie-score .chip:last-child { justify-self:end; text-align:right; }
+  .tie-score .score { font-size:26px; white-space:nowrap; }
+  .scorecard summary { cursor:pointer; color:var(--brand-text); font-weight:600; font-size:14px; margin-top:8px; }
+  .rub { display:grid; grid-template-columns:76px minmax(0,1fr) auto; gap:8px; font-size:14px; padding:8px 0; border-top:1px solid var(--line); }
+  .rub .won { font-weight:700; }
+  tr.lead td { font-weight:700; }
+  .rub .games-txt { text-align:right; white-space:nowrap; }
 </style>
 </head>
 <body>
@@ -751,7 +786,7 @@ function renderStaff() {
     if (S.me.mustChange) return changePinView(true);
     staffHome();
     scheduleNotices();
-  }, function (r) { return r.me.mustChange; });
+  }, function (r, saved) { return r.me.mustChange !== saved.me.mustChange; });   // a PIN reset, or a PIN just chosen
 }
 
 // "dd/mm" from a day like "Sat 12 Dec".
@@ -1214,32 +1249,85 @@ function lineupEditor(f, side, reload) {
       var t = r[side];
       var ok = t.eligible.filter(function (p) { return p.approved; });
       var out = el('div');
-      function sel(cur) {
-        return el('select', {}, opt('', '—'), ok.map(function (p) { return opt(p.playerId, p.name, p.playerId === cur); }));
-      }
       var save = el('button', {}, 'Save lineup');
       add(s, [el('h2', { text: t.name + ' lineup' }), el('p', { class: 'muted', text: f.teamAName + ' vs ' + f.teamBName })]);
       if (!ok.length) add(s, msg('warn', 'No approved players in this squad yet.'));
-      var getSlots;
+      // One pill per approved player: photo (or initials) and "First L", e.g. Ajay Kumar → "Ajay K" / AK.
+      var pills = {}, byId = {}, wrap = el('div', { class: 'ppick' });
+      ok.forEach(function (p) {
+        var w = p.name.trim().split(/\s+/), last = w.length > 1 ? w[w.length - 1] : '';
+        p.short = last ? w[0] + ' ' + last[0].toUpperCase() : w[0];
+        var face = el('span', { class: 'face', text: (w[0][0] + (last ? last[0] : '')).toUpperCase() });
+        if (p.hasPhoto) photoThumb(p.playerId, function (src) { clear(face); add(face, el('img', { src: src, alt: '' })); }, face);
+        var tag = el('span', { class: 'tag' });
+        var b = el('button', { type: 'button', class: 'pp', disabled: !t.canEdit, onclick: function () { pick(p.playerId); b.dispatchEvent(new Event('change', { bubbles: true })); } },
+          face, el('span', { text: p.short }), tag);
+        pills[p.playerId] = { btn: b, face: face, tag: tag, p: p };
+        byId[p.playerId] = p;
+        add(wrap, b);
+      });
+      var getSlots, pick, refresh, prompt = el('p', { class: 'pprompt', 'aria-live': 'polite' });
       if (r.kind === 'racket') {
-        var cur = t.current;
-        var s1 = sel((cur.S1 || [])[0]), d1 = sel((cur.D || [])[0]), d2 = sel((cur.D || [])[1]), s2 = sel((cur.S2 || [])[0]);
-        d2.setAttribute('aria-label', 'Doubles, second player');
-        add(s, [field('Singles 1', s1), field('Doubles', d1), el('div', { style: 'height:6px' }), d2,
-          field('Singles 2', s2, '(can\'t be the Singles 1 player)')]);
-        getSlots = function () { return { S1: [s1.value], D: [d1.value, d2.value], S2: s2.value ? [s2.value] : [] }; };
-      } else {
-        var picked = {}; (t.current.XI || []).forEach(function (id) { picked[id] = 1; });
-        var cnt = el('div', { class: 'muted', 'aria-live': 'polite' });
-        function upd() { cnt.textContent = Object.keys(picked).length + ' of max ' + r.xi + ' picked'; }
-        add(s, cnt);
-        ok.forEach(function (p) {
-          var cb = el('input', { type: 'checkbox', checked: !!picked[p.playerId], onchange: function () { if (cb.checked) picked[p.playerId] = 1; else delete picked[p.playerId]; upd(); } });
-          add(s, el('label', { class: 'check' }, cb, el('span', { text: p.name })));
+        var cur = t.current, ORDER = ['S1', 'D1', 'D2', 'S2'];
+        var LABEL = { S1: 'Singles 1', D1: 'Doubles', D2: 'Doubles', S2: 'Singles 2' }, TAG = { S1: 'S1', D1: 'D', D2: 'D', S2: 'S2' };
+        var sel = { S1: (cur.S1 || [])[0], D1: (cur.D || [])[0], D2: (cur.D || [])[1], S2: (cur.S2 || [])[0] };
+        ORDER.forEach(function (k) { if (!byId[sel[k]]) sel[k] = null; });   // someone no longer approved drops out
+        var next = function () { return ORDER.filter(function (k) { return !sel[k]; })[0] || null; };
+        var active = t.canEdit ? next() : null;
+        // Same rules the server checks: no one twice in doubles, and Singles 2 isn't the Singles 1 player.
+        var clash = { S1: 'S2', S2: 'S1', D1: 'D2', D2: 'D1' };
+        var cards = {}, grid = el('div', { class: 'pslots' });
+        ORDER.forEach(function (k) {
+          var body = el('span', { class: 'who' });
+          var x = el('button', { type: 'button', class: 'px', 'aria-label': 'Clear ' + LABEL[k] + (k === 'D2' ? ' partner' : ''),
+            onclick: function () { sel[k] = null; active = k; refresh(); x.dispatchEvent(new Event('change', { bubbles: true })); } }, '×');
+          var card = el('button', { type: 'button', class: 'pslot', disabled: !t.canEdit, onclick: function () { active = k; refresh(); } },
+            el('span', { class: 'lbl', text: LABEL[k] + (k === 'D2' ? ' partner' : '') }), body);
+          cards[k] = { card: card, body: body, x: x };
+          add(grid, el('div', { class: 'pcell' }, card, t.canEdit ? x : null));
         });
-        upd();
+        pick = function (id) { if (!active) return; sel[active] = id; active = next(); refresh(); };
+        refresh = function () {
+          ORDER.forEach(function (k) {
+            var c = cards[k], p = byId[sel[k]];
+            c.card.classList.toggle('on', active === k);
+            c.card.classList.toggle('empty', !p);
+            c.card.setAttribute('aria-pressed', active === k ? 'true' : 'false');
+            c.x.hidden = !p;
+            clear(c.body);
+            if (p) add(c.body, [pills[p.playerId].face.cloneNode(true), el('span', { class: 'nm', text: p.short })]);
+            else add(c.body, el('span', { class: 'muted', text: active === k ? 'Tap a player below' : '—' }));
+          });
+          Object.keys(pills).forEach(function (id) {
+            var x = pills[id], tags = [];
+            ORDER.forEach(function (k) { if (sel[k] === id && tags.indexOf(TAG[k]) < 0) tags.push(TAG[k]); });
+            var here = active && sel[active] === id, no = !active || (!here && sel[clash[active]] === id);
+            x.tag.textContent = tags.join('·'); x.tag.hidden = !tags.length;
+            x.btn.classList.toggle('on', !!here);
+            x.btn.classList.toggle('no', !!active && no);
+            x.btn.disabled = !t.canEdit || no;
+            x.btn.setAttribute('aria-label', x.p.name + (tags.length ? ', in ' + tags.join(' and ') : '') + (t.canEdit && active && no && !here ? ', not allowed here' : ''));
+          });
+          prompt.textContent = !t.canEdit ? '' : active ? 'Picking for ' + LABEL[active] + (active === 'D2' ? ' partner' : '') : 'All slots filled. Tap a slot to change it.';
+        };
+        add(s, [grid, prompt, wrap]);
+        getSlots = function () { return { S1: [sel.S1 || ''], D: [sel.D1 || '', sel.D2 || ''], S2: sel.S2 ? [sel.S2] : [] }; };
+      } else {
+        var picked = {}; (t.current.XI || []).forEach(function (id) { if (byId[id]) picked[id] = 1; });
+        pick = function (id) { if (picked[id]) delete picked[id]; else picked[id] = 1; refresh(); };
+        refresh = function () {
+          Object.keys(pills).forEach(function (id) {
+            var x = pills[id];
+            x.btn.classList.toggle('on', !!picked[id]);
+            x.btn.setAttribute('aria-pressed', picked[id] ? 'true' : 'false');
+            x.tag.textContent = '✓'; x.tag.hidden = !picked[id];
+          });
+          prompt.textContent = Object.keys(picked).length + ' of max ' + r.xi + ' picked';
+        };
+        add(s, [prompt, wrap]);
         getSlots = function () { return { XI: Object.keys(picked) }; };
       }
+      refresh();
       save.onclick = once(function () {
         clear(out);
         return busy(save, api('lineup.set', { matchId: f.matchId, team: t.team, slots: getSlots() })).then(function (x) {
@@ -1281,6 +1369,7 @@ function scoreEditor(f, reload) {
         ['S1', 'D', 'S2'].forEach(function (slot) {
           var label = slot === 'S1' ? 'Singles 1' : slot === 'D' ? 'Doubles' : 'Singles 2';
           add(s, [el('h3', { text: label }), el('div', { class: 'hint', text: A + ': ' + names(f.teamA, slot) + ' · ' + B + ': ' + names(f.teamB, slot) }),
+            slot === 'S2' ? el('div', { class: 'hint', text: 'If the tie is already 2-0 it is won. Leave this blank, or if they play for fun, enter it: it is shown as a friendly and does not count.' }) : null,
             el('div', { class: 'games', 'aria-hidden': 'true' }, el('span'), el('b', { text: A }), el('b', { text: B }))]);
           inputs[slot] = [];
           for (var i = 0; i < r.games; i++) {
@@ -1322,8 +1411,17 @@ function scoreEditor(f, reload) {
           });
         });
       });
+      // TT and tennis: save after each rubber so the live results page shows the tie score.
+      var prog = r.kind === 'racket' ? el('button', { class: 'sec' }, 'Save progress') : null;
+      if (prog) prog.onclick = once(function () {
+        clear(out);
+        return busy(prog, api('score.progress', { matchId: f.matchId, score: getScore() })).then(function (x) {
+          if (!x.ok) add(out, msg('bad', x.error)); else { add(out, msg('good', 'Saved. Live results now show: ' + x.summary)); toast('Progress saved'); }
+        });
+      });
+      if (prog) add(s, el('p', { class: 'hint', style: 'margin-top:12px', text: 'Tap Save progress after each finished game or rubber, so the live results page shows the score. Enter finished games only.' }));
       add(s, el('div', { class: 'row', style: 'margin-top:12px' },
-        el('button', { class: 'sec', onclick: dismiss }, 'Close'), save));
+        el('button', { class: 'sec', onclick: dismiss }, 'Close'), prog, save));
     });
   });
 }
@@ -1356,12 +1454,14 @@ function standingsCard(st, sport) {
   var cricket = sport === 'CRM' || sport === 'CRW';
   Object.keys(st || {}).forEach(function (g) {
     if (g && g !== 'RR') add(card, el('h3', { text: 'Group ' + g }));
-    add(card, el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Team' }), el('th', { class: 'n', text: 'P' }), el('th', { class: 'n', text: 'W' }), el('th', { class: 'n', text: 'L' }), el('th', { class: 'n', text: cricket ? 'NRR' : '+/-' }), el('th', { class: 'n', text: 'Pts' }))),
-      el('tbody', {}, st[g].map(function (t) {
-        return el('tr', {}, el('td', {}, el('span', { class: 'dot', style: teamStyle(t.team), 'aria-hidden': 'true' }), t.name), el('td', { class: 'n', text: t.p }), el('td', { class: 'n', text: t.w }), el('td', { class: 'n', text: t.l }),
-          el('td', { class: 'n', text: cricket ? (Number(t.nrr) || 0).toFixed(2) : (t.diff > 0 ? '+' : '') + t.diff }), el('td', { class: 'n', text: t.pts }));
+    add(card, el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Team' }), el('th', { class: 'n', text: 'P' }), el('th', { class: 'n', text: 'W' }), el('th', { class: 'n', text: 'L' }),
+        cricket ? el('th', { class: 'n', text: 'NRR' }) : [el('th', { class: 'n', text: 'RF' }), el('th', { class: 'n', text: 'RA' })], el('th', { class: 'n', text: 'Pts' }))),
+      el('tbody', {}, st[g].map(function (t, i) {
+        return el('tr', { class: i === 0 && t.p ? 'lead' : '' }, el('td', {}, el('span', { class: 'dot', style: teamStyle(t.team), 'aria-hidden': 'true' }), t.name), el('td', { class: 'n', text: t.p }), el('td', { class: 'n', text: t.w }), el('td', { class: 'n', text: t.l }),
+          cricket ? el('td', { class: 'n', text: (Number(t.nrr) || 0).toFixed(2) }) : [el('td', { class: 'n', text: t.rf || 0 }), el('td', { class: 'n', text: t.ra || 0 })], el('td', { class: 'n', text: t.pts }));
       }))));
   });
+  if (!cricket) add(card, el('p', { class: 'hint', text: 'RF / RA = rubbers (matches) won and lost.' }));
   return card;
 }
 
@@ -1477,62 +1577,100 @@ function renderResults(quiet) {
     }
     var before = rcGet('res');
     rcPut('res', r);
-    if (quiet && before && JSON.stringify(before.d) === JSON.stringify(r) && $('res-time')) { $('res-time').textContent = resTime(Date.now(), false); return; }
+    var stamps = document.querySelectorAll('#app .res-time');
+    if (quiet && before && JSON.stringify(before.d) === JSON.stringify(r) && stamps.length) { stamps.forEach(function (n) { n.textContent = resTime(Date.now(), false); }); return; }
     showResults(r, Date.now(), false);
   });
 }
 function resTime(t, saved) {
   return (saved ? 'Saved copy from ' + hhmm(t) + ', checking for updates…' : 'Updates by itself every 30 seconds · last updated ' + hhmm(t));
 }
+var RES_PILL = { TT: 'TT', TEN: 'Tennis', CRM: 'Cricket M', CRW: 'Cricket W' };
+var RUBBER = { S1: 'Singles 1', D: 'Doubles', S2: 'Singles 2' };
+S.openTies = S.openTies || {};   // scorecards the reader opened stay open across the 30-second refresh
 function showResults(r, t, saved) {
-  // Keep the reader's place: sport tabs scroll position and page scroll survive a refresh.
+  // Keep the reader's place: page scroll survives a refresh.
   var oldBar = document.querySelector('#app .choices');
   var pageY = window.scrollY;
   var root = clear(app());
   S.sports = r.sports;
-  var codes = r.sports.map(function (s) { return s.code; });
-  var cur = store('eu_res');
-  if (codes.indexOf(cur) < 0) cur = codes[0];
+  // One row of pills: All, each sport, and My Matches / My Complex once a player has looked themselves up.
+  var items = [{ value: 'ALL', label: 'All' }].concat(r.sports.map(function (s) { return { value: s.code, label: RES_PILL[s.code] || s.name }; }));
+  if (S.player) items.push({ value: 'mine', label: 'My Matches' }, { value: 'complex', label: 'My Complex' });
+  var cur = store('eu_res') || 'ALL';
+  if (!items.some(function (x) { return x.value === cur; })) cur = 'ALL';
   var body = el('div');
-  var bar = chooser('r-sport', function (s) { cur = s; store('eu_res', cur); draw(); });
-  bar.node.removeAttribute('aria-labelledby'); bar.node.setAttribute('aria-label', 'Sport');
-  bar.set(r.sports.map(function (s) { return { value: s.code, label: s.name }; }), cur);
-  // Filter pills, as on the organizers' Matches tab. My Matches / My Complex need a looked-up player and cover every sport.
-  var fk = store('eu_res_filter') || 'all';
-  if (!MATCH_FILTERS[fk] || (!S.player && (fk === 'mine' || fk === 'complex'))) fk = 'all';
-  var items = [['all', 'All'], ['done', 'Finished'], ['live', 'Ongoing'], ['pending', 'Pending']];
-  if (S.player) items.push(['mine', 'My Matches'], ['complex', 'My Complex']);
-  var filter = chooser('r-filter', function (v) { fk = v; store('eu_res_filter', v); draw(); });
-  filter.node.removeAttribute('aria-labelledby'); filter.node.setAttribute('aria-label', 'Show');
-  filter.set(items.map(function (x) { return { value: x[0], label: x[1] }; }), fk);
+  var bar = chooser('r-sport', function (v) { cur = v; store('eu_res', v); draw(); });
+  bar.node.classList.add('pills');
+  bar.node.removeAttribute('aria-labelledby'); bar.node.setAttribute('aria-label', 'Show');
+  bar.set(items, cur);
   function draw() {
     clear(body);
-    var my = fk === 'mine' || fk === 'complex', keep = MATCH_FILTERS[fk];
-    bar.node.hidden = my;
-    var mine = r.fixtures.filter(function (f) { return (my || f.sport === cur) && keep(f, S.player); });
-    var now = mine.filter(function (f) { return f.status === 'Live' || (f.status === 'Scheduled' && (f.calledAt || f.upNext)); });
-    if (now.length) {
-      var nc = el('div', { class: 'card' }, el('h2', { text: 'Now and next' }));
-      now.forEach(function (f) { add(nc, fixtureLine(f, my)); });
-      add(body, nc);
+    var my = cur === 'mine' || cur === 'complex', wide = cur === 'ALL' || my;
+    var list = r.fixtures.filter(function (f) { return my ? MATCH_FILTERS[cur](f, S.player) : (cur === 'ALL' || f.sport === cur); });
+    function section(title, fs, more) {
+      if (!fs.length) return;
+      var c = el('div', { class: 'card' }, el('h2', { text: title }));
+      fs.forEach(function (f) { add(c, tieCard(f, wide)); });
+      if (more) add(c, el('p', { class: 'hint', text: more }));
+      add(body, c);
     }
-    if (!my) add(body, standingsCard(r.standings[cur], cur));
-    var card = el('div', { class: 'card' }, el('h2', { text: my ? (fk === 'mine' ? 'My matches' : 'My complex') : 'Fixtures and results' }));
-    mine.forEach(function (f) { add(card, fixtureLine(f, my)); });
-    if (!mine.length) add(card, el('p', { class: 'muted', text: fk === 'all' ? 'No fixtures yet.' : 'No matches here.' }));
-    add(body, card);
+    var pending = list.filter(function (f) { return f.status === 'Scheduled' && !f.calledAt; });
+    var done = list.filter(function (f) { return f.status === 'Done'; }).reverse();   // newest first
+    // On All, keep it short: the next match per court, and the latest results. A sport pill shows everything.
+    var next = cur === 'ALL' ? pending.filter(function (f) { return f.upNext; }) : pending;
+    if (cur === 'ALL' && !next.length) next = pending.slice(0, 5);
+    section('On now', list.filter(function (f) { return f.status === 'Live'; }));
+    section('Players, report now', list.filter(function (f) { return f.status === 'Scheduled' && f.calledAt; }));
+    section('Up next', next, cur === 'ALL' && pending.length > next.length ? 'Pick a sport to see all its fixtures.' : '');
+    section('Results', cur === 'ALL' ? done.slice(0, 6) : done, cur === 'ALL' && done.length > 6 ? 'Pick a sport to see all its results.' : '');
+    if (!my) (cur === 'ALL' ? r.sports.map(function (s) { return s.code; }) : [cur]).forEach(function (s) {
+      if (Object.keys(r.standings[s] || {}).length) add(body, standingsCard(r.standings[s], s));
+    });
+    if (!list.length) add(body, el('div', { class: 'card' }, el('p', { class: 'muted', text: my ? 'No matches here.' : 'No fixtures yet.' })));
   }
   S.meCard = S.meCard || playerCard();   // kept across the 30-second refresh, so typing isn't lost
-  add(root, [S.meCard, bar.node, filter.node, el('div', { style: 'height:8px' }), body, el('p', { id: 'res-time', class: 'hint', style: 'text-align:center', text: resTime(t, saved) }),
+  add(root, [el('p', { class: 'hint res-time', style: 'margin:0 0 10px', text: resTime(t, saved) }), bar.node, el('div', { style: 'height:4px' }), body, S.meCard,
+    el('p', { class: 'hint res-time', style: 'text-align:center', text: resTime(t, saved) }),
     el('button', { class: 'sec full', onclick: function () { renderResults(); } }, 'Refresh now')]);
   draw();
   if (oldBar) window.scrollTo(0, pageY);
 }
-function fixtureLine(f, withSport) {
-  return el('div', { class: 'fix' }, versus(f),
-    el('div', { class: 'when' }, statusBadge(f)),
-    el('div', { class: 'sub muted', text: [withSport ? sportName(f.sport) : '', f.stage + (f.group && f.group !== 'RR' ? ' ' + f.group : ''), detailLine(f)].filter(String).join(' · ') }),
-    callLine(f), f.summary ? el('div', { text: f.summary }) : null);
+// One tie: venue and status, the tie score (or teams), and for TT and tennis a scorecard with the players.
+function tieCard(f, withSport) {
+  var t = f.tie, started = f.status === 'Live' || f.status === 'Done';
+  var where = [withSport ? sportName(f.sport) : '', f.stage === 'Group' ? '' : f.stage, f.venue].filter(String).join(' · ');
+  var sub = [waiting(f) ? '' : whenText(f), f.status === 'Live' && t && t.inPlay ? RUBBER[t.inPlay] + (t.inPlay === t.friendly ? ' (friendly)' : '') + ' in play' : ''].filter(String).join(' · ');
+  var node = el('div', { class: 'tie' },
+    el('div', { class: 'tie-head' }, el('span', { class: 'muted', text: where }), statusBadge(f)),
+    t && started && !t.walkover
+      ? el('div', { class: 'tie-score' }, teamChip(f.teamA, f.teamAName), el('b', { class: 'score', 'aria-label': t.a + ' to ' + t.b, text: t.a + ' – ' + t.b }), teamChip(f.teamB, f.teamBName))
+      : versus(f),
+    sub ? el('div', { class: 'sub muted', text: sub }) : null,
+    callLine(f),
+    // Cricket and walkovers have no scorecard: the summary says it all.
+    f.status === 'Done' && (!t || t.walkover) && f.summary ? el('div', { text: f.summary }) : null);
+  var rows = scorecardRows(f);
+  if (rows.length) {
+    var det = el('details', { class: 'scorecard' }, el('summary', { text: 'Scorecard' }), rows);
+    det.open = S.openTies[f.matchId] !== undefined ? S.openTies[f.matchId] : f.status === 'Live';
+    det.addEventListener('toggle', function () { S.openTies[f.matchId] = det.open; });
+    add(node, det);
+  }
+  return node;
+}
+function scorecardRows(f) {
+  var t = f.tie || { rubbers: {} }, P = f.players || { A: {}, B: {} };
+  return ['S1', 'D', 'S2'].map(function (slot) {
+    var g = t.rubbers[slot] || [], a = (P.A[slot] || []).join(' / '), b = (P.B[slot] || []).join(' / ');
+    if (!g.length && !a && !b) return null;
+    var wa = 0, wb = 0; g.forEach(function (x) { if (x[0] > x[1]) wa++; else if (x[1] > x[0]) wb++; });
+    var win = !g.length || slot === t.inPlay ? '' : wa > wb ? 'A' : 'B';
+    return el('div', { class: 'rub' }, el('span', { class: 'muted', text: RUBBER[slot] + (slot === t.friendly ? ' (friendly, not counted)' : '') }),
+      el('span', {}, el('span', { class: 'dot', style: teamStyle(f.teamA), 'aria-hidden': 'true' }), el('span', { class: win === 'A' ? 'won' : '', text: a || f.teamAName }), el('br'),
+        el('span', { class: 'dot', style: teamStyle(f.teamB), 'aria-hidden': 'true' }), el('span', { class: win === 'B' ? 'won' : '', text: b || f.teamBName })),
+      el('span', { class: 'games-txt', text: g.length ? g.map(function (x) { return x[0] + '-' + x[1]; }).join(', ') + (slot === t.inPlay ? ' …' : '') : '—' }));
+  }).filter(Boolean);
 }
 // ---- My Matches on the public page: a player looks themselves up by mobile (no PIN). The phone remembers
 // the mobile; the server returns only their complex, sports and reschedule notices. No staff access.
@@ -1545,7 +1683,7 @@ function playerCard() {
     var p = savedPlayer();
     if (p) {
       add(node, el('p', { class: 'hint', style: 'margin:0 0 8px' }, 'My Matches is on for mobile ending ' + p.mobile.slice(-4) + '. ',
-        el('a', { href: '#', onclick: function (e) { e.preventDefault(); store('eu_player', null); store('eu_res_filter', null); S.player = null; open = true; paint(); renderResults(); } }, 'Not you? Change')));
+        el('a', { href: '#', onclick: function (e) { e.preventDefault(); store('eu_player', null); store('eu_res', null); S.player = null; open = true; paint(); renderResults(); } }, 'Not you? Change')));
       return;
     }
     if (!open) { add(node, el('button', { class: 'sec full', style: 'margin-bottom:12px', onclick: function () { open = true; paint(); $('p-mobile').focus(); } }, 'My Matches')); return; }
@@ -1560,8 +1698,8 @@ function playerCard() {
         if (!r.ok) { add(out, msg('bad', r.error)); return; }
         if (!r.found) { add(out, msg('warn', 'This number isn\'t registered as a player, or isn\'t approved yet. Please check with your complex lead.')); return; }
         store('eu_player', JSON.stringify({ mobile: m, complex: r.player.complex, sports: r.player.sports }));
-        store('eu_res_filter', 'mine');
-        S.player = r.player; open = false; paint(); renderResults();
+        store('eu_res', 'mine');
+        S.player = r.player; open = false; paint(); renderResults(); window.scrollTo(0, 0);
         showNotices(r.notices, function (ids) { call('playerNoticesSeen', m, ids); });
       });
     } }, el('h2', { text: 'My Matches' }), el('label', { for: 'p-mobile' }, 'Enter your 10-digit mobile number'), mobile,
