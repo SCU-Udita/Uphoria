@@ -94,6 +94,10 @@
   .choices button.on { background:var(--brand); color:var(--brand-ink); border-color:var(--brand); }
   .choices button.team.on { background:var(--team); color:var(--team-ink); border-color:var(--team); }
   .choices button.on:disabled { opacity:1; }
+  .choices button.off { opacity:.45; background:#f1f2f5; cursor:not-allowed; }
+  .guest-row { display:flex; gap:8px; align-items:center; margin-bottom:8px; }
+  .guest-row input { flex:1; min-width:0; margin:0; }
+  .guest-row button { flex:none; width:auto; padding:8px 10px; }
   .choices button:focus-visible { outline:3px solid var(--ink); outline-offset:2px; }
   .teams { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
   .teams .vs { color:var(--muted); font-size:13px; font-weight:600; }
@@ -1147,12 +1151,15 @@ function versus(f) { return el('div', { class: 'teams' }, teamChip(f.teamA, f.te
 // ---------- tap-to-choose buttons (used instead of drop-down menus for sport and team)
 // set(items, value) fills it; items: { value, label, sub, team }. .value is the chosen one ('' if none).
 function chooser(id, onPick, multi) {
-  var c = { value: '', values: [], disabled: false, node: el('div', { class: 'choices', id: id, role: 'group', 'aria-labelledby': id + '-l' }) };
+  var c = { value: '', values: [], disabled: false, off: {}, node: el('div', { class: 'choices', id: id, role: 'group', 'aria-labelledby': id + '-l' }) };
   var btns = [];
   function paint() {
     btns.forEach(function (b) {
       var on = multi ? c.values.indexOf(b._value) >= 0 : b._value === c.value;
-      b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.disabled = c.disabled;
+      var off = Object.prototype.hasOwnProperty.call(c.off, b._value);
+      b.classList.toggle('on', on); b.setAttribute('aria-pressed', String(on)); b.disabled = c.disabled || off; b.classList.toggle('off', off);
+      var h = b.querySelector('small.offhint');
+      if (off && !h) b.appendChild(el('small', { class: 'offhint', text: c.off[b._value] })); else if (off) h.textContent = c.off[b._value]; else if (h) b.removeChild(h);
     });
   }
   c.set = function (items, value) {
@@ -1174,6 +1181,13 @@ function chooser(id, onPick, multi) {
       add(c.node, b);
       return b;
     });
+    paint();
+  };
+  // Greys out items: map of value -> short hint ('Women only'). They are un-ticked and can't be tapped.
+  c.setOff = function (map) {
+    c.off = map || {};
+    c.values = c.values.filter(function (v) { return !Object.prototype.hasOwnProperty.call(c.off, v); });
+    if (Object.prototype.hasOwnProperty.call(c.off, c.value)) c.value = c.values[0] || '';
     paint();
   };
   c.lock = function () { c.disabled = true; paint(); };
@@ -1603,7 +1617,7 @@ function registerSports(data, sports) {
     var sp = sports[i++], d = {};
     Object.keys(data).forEach(function (k) { d[k] = data[k]; });
     d.sport = sp;
-    if (out.done.length) { d.photo = ''; d.thumb = ''; d.idMain = ''; d.idOther = ''; }
+    if (out.done.length) { d.photo = ''; d.thumb = ''; d.idMain = ''; d.idOther = ''; delete d.guests; }   // guests go with the first call only
     return call('register', d).then(function (r) {
       if (r.ok) { r.sport = sp; out.done.push(r); } else { out.failed.push({ sport: sp, error: r.error }); if (r.rulesChanged) out.rulesChanged = true; }
       return next();
@@ -1621,6 +1635,13 @@ function registerForm(root, keep) {
   complexSel.set(S.complexes.map(function (c) { return { value: c.code, label: c.name, team: c.code }; }), keep.complex);
   var sportSel = chooser('f-sport', function () { clear(out); }, true);
   var sportNote = el('div', { class: 'hint' });
+  function curGender() { var r = form && form.querySelector('input[name=g]:checked'); return r ? r.value : (keep.gender || ''); }
+  // Cricket (Men) / (Women): the one that does not match the chosen gender is greyed out and un-ticked.
+  function applyGender() {
+    var gv = curGender(), off = {};
+    S.sports.forEach(function (s) { if (gv && s.gender && s.gender !== gv) off[s.code] = s.gender === 'F' ? 'Women only' : 'Men only'; });
+    sportSel.setOff(off);
+  }
   function fillSports() {
     var c = S.complexes.filter(function (x) { return x.code === complexSel.value; })[0];
     var items = [];
@@ -1630,20 +1651,35 @@ function registerForm(root, keep) {
       items.push({ value: s, label: sp ? sp.name : s, sub: sp ? 'max ' + sp.cap : '' });
     });
     sportSel.set(items, sportSel.value);
+    applyGender();
     sportNote.textContent = !c ? 'Choose your complex first.' : items.length ? 'Tap every sport you want to play. You can pick more than one.' : 'You have registered for all your complex\'s sports.';
   }
+  var form;
   setTheme(complexSel.value);
-  fillSports();
   var name = el('input', { id: 'f-name', type: 'text', autocomplete: 'name', value: keep.name || '', maxlength: 60 });
   var mobile = mobileInput('f-mobile', keep.mobile);
-  // Fields are numbered in order; selfie and ID are skipped when adding another sport.
-  var nSelfie = keep.playerId ? 0 : 7, nId = keep.hasId ? 0 : (nSelfie || 6) + 1, nConsent = (nId || nSelfie || 6) + 1;
+  // Fields are numbered in order; selfie, ID and guests are skipped when adding another sport.
+  var nn = 6, nSelfie = keep.playerId ? 0 : ++nn, nId = keep.hasId ? 0 : ++nn, nGuests = keep.playerId ? 0 : ++nn, nConsent = ++nn;
   var email = el('input', { id: 'f-email', type: 'email', autocomplete: 'email', value: keep.email || '' });
-  function g(v, t) { return el('label', {}, el('input', { type: 'radio', name: 'g', value: v, checked: keep.gender === v }), el('span', { text: t })); }
+  function g(v, t) { return el('label', {}, el('input', { type: 'radio', name: 'g', value: v, checked: keep.gender === v, onchange: applyGender }), el('span', { text: t })); }
   var gender = el('div', { class: 'seg', role: 'radiogroup', 'aria-labelledby': 'f-gender-l' }, g('M', 'Male'), g('F', 'Female'));
   var consent = el('input', { type: 'checkbox', id: 'f-consent', checked: !!keep.consent });
   var submit = el('button', { type: 'submit', class: 'full' }, 'Register');
   var rules = rulesSection((nConsent + 1) + '. ');
+  // Optional guests (new players only): up to 4 rows of name + mobile.
+  var guestRows = [], guestBox = el('div', { class: 'guests' }), guestAdd = el('button', { type: 'button', class: 'sec full', onclick: function () { addGuest(); } }, 'Add another guest');
+  var gSeq = 0;
+  function addGuest() {
+    if (guestRows.length >= 4) return;
+    var k = ++gSeq, gn = el('input', { id: 'g-name-' + k, type: 'text', maxlength: 60, placeholder: 'Guest full name', 'aria-label': 'Guest name' }), gm = mobileInput('g-mobile-' + k);
+    gm.setAttribute('aria-label', 'Guest mobile');
+    var row = { name: gn, mobile: gm };
+    row.node = el('div', { class: 'guest-row' }, gn, gm, el('button', { type: 'button', class: 'sec', 'aria-label': 'Remove this guest', onclick: function () {
+      guestRows.splice(guestRows.indexOf(row), 1); guestBox.removeChild(row.node); syncGuests(); } }, 'Remove'));
+    guestRows.push(row); guestBox.appendChild(row.node); syncGuests();
+  }
+  function syncGuests() { guestAdd.style.display = guestRows.length >= 4 ? 'none' : ''; guestAdd.textContent = guestRows.length ? 'Add another guest' : 'Add a guest'; }
+  if (nGuests) addGuest();
   // Rules accepted earlier on this phone for this number (same wording) are not asked for again.
   var rulesNote = el('p', { class: 'hint', style: 'display:none', text: '✓ You have already accepted the participant rules for this number.' });
   function rulesDone() { return !!RULES_OK[mobile.value] && RULES_OK[mobile.value] === S.rulesVersion; }
@@ -1653,17 +1689,33 @@ function registerForm(root, keep) {
     if (!d) rules.check();
   }
   mobile.addEventListener('input', syncRules);
-  var form = el('form', { class: 'card', novalidate: true, onsubmit: function (e) {
+  // Non-empty guest rows, or an error text.
+  function readGuests(playerMobile) {
+    var list = [], seen = {};
+    for (var i = 0; i < guestRows.length; i++) {
+      var gn = guestRows[i].name.value.trim(), gm = guestRows[i].mobile.value;
+      if (!gn && !gm) continue;
+      if (!gn || !gm) return { error: 'Guest ' + (i + 1) + ': enter both a name and a mobile number, or remove the row.' };
+      if (gn.length < 2) return { error: 'Guest ' + (i + 1) + ': enter the guest\'s name.' };
+      if (!/^\d{10}$/.test(gm)) return { error: 'Guest ' + (i + 1) + ': enter a 10-digit mobile (digits only).' };
+      if (gm === playerMobile) return { error: 'Guest ' + (i + 1) + ': a guest\'s mobile must be different from yours.' };
+      if (seen[gm]) return { error: 'Guest ' + (i + 1) + ': this mobile is already used for another guest.' };
+      seen[gm] = 1; list.push({ name: gn, mobile: gm });
+    }
+    return { list: list };
+  }
+  form = el('form', { class: 'card', novalidate: true, onsubmit: function (e) {
     e.preventDefault();
     clear(out);
     var sports = sportSel.values.slice(), skipRules = rulesDone();
-    var gv = (form.querySelector('input[name=g]:checked') || {}).value || '';
+    var gv = curGender();
     var data = { complex: complexSel.value, sport: sports[0] || '', name: name.value, mobile: mobile.value, email: email.value, gender: gv, photo: photo || keep.photo || '', thumb: photo ? thumb : '', consent: consent.checked,
       idMain: ids.idMain || '', idOther: ids.idOther || '', rules: skipRules || rules.checked(), rulesVersion: S.rulesVersion };
-    var miss = !data.complex ? 'Choose your complex.' : !data.sport ? 'Choose at least one sport.' : data.name.trim().length < 2 ? 'Enter your name.' :
-      !/^\d{10}$/.test(data.mobile) ? 'Enter your 10-digit mobile (digits only).' : !data.gender ? 'Choose gender.' :
-      (!data.photo && !keep.playerId) ? 'Please take a selfie.' : (!data.idMain && !keep.hasId) ? 'Add a photo of your ID that shows your complex name.' :
-      !data.consent ? 'Please tick the consent box.' : (skipRules ? '' : rules.missing());
+    var miss = data.name.trim().length < 2 ? 'Enter your name.' : !data.gender ? 'Choose gender.' : !data.complex ? 'Choose your complex.' : !data.sport ? 'Choose at least one sport.' :
+      !/^\d{10}$/.test(data.mobile) ? 'Enter your 10-digit mobile (digits only).' :
+      (!data.photo && !keep.playerId) ? 'Please take a selfie.' : (!data.idMain && !keep.hasId) ? 'Add a photo of your ID that shows your complex name.' : '';
+    if (!miss && nGuests) { var gr = readGuests(data.mobile); if (gr.error) miss = gr.error; else if (gr.list.length) data.guests = gr.list; }
+    if (!miss) miss = !data.consent ? 'Please tick the consent box.' : (skipRules ? '' : rules.missing());
     if (miss) { add(out, msg('bad', miss)); out.scrollIntoView({ block: 'center' }); return; }
     busy(submit, registerSports(data, sports)).then(function (res) {
       if (res.rulesChanged) { delete RULES_OK[data.mobile]; saveRulesOk(); rules.reload(); syncRules(); }
@@ -1675,23 +1727,27 @@ function registerForm(root, keep) {
                done: (keep.done || []).concat(res.done.map(function (d) { return d.sport; })) };
       ids = {};
       registered(root, { ok: true, already: res.done.every(function (d) { return d.already; }), playerId: last.playerId, name: last.name, complexName: last.complexName,
-        sportName: res.done.map(function (d) { return d.sportName; }).join(', '), status: res.done[0].status, rep: last.rep, hasId: last.hasId, failed: res.failed }, keep);
+        sportName: res.done.map(function (d) { return d.sportName; }).join(', '), status: res.done[0].status, rep: last.rep, hasId: last.hasId, failed: res.failed,
+        guests: res.done[0].guests, guestsAsked: data.guests ? data.guests.length : 0 }, keep);
     });
   } },
     el('h2', { text: keep.playerId ? 'Add more sports' : 'Player registration' }),
     el('p', { class: 'muted', text: 'Takes a minute. Your complex lead approves you after you register.' }),
-    chooserLabel(complexSel, '1. Your complex'), complexSel.node,
-    chooserLabel(sportSel, '2. Sports'), sportSel.node, sportNote,
-    el('label', { for: 'f-name' }, '3. Full name'), name,
-    el('label', { for: 'f-mobile' }, '4. Mobile number ', el('span', { class: 'hint', text: '(10 digits; this is your identity, one per person)' })), mobile,
-    el('label', { id: 'f-gender-l' }, '5. Gender'), gender,
+    el('label', { for: 'f-name' }, '1. Full name'), name,
+    el('label', { id: 'f-gender-l' }, '2. Gender'), gender,
+    chooserLabel(complexSel, '3. Your complex'), complexSel.node,
+    chooserLabel(sportSel, '4. Sports'), sportSel.node, sportNote,
+    el('label', { for: 'f-mobile' }, '5. Mobile number ', el('span', { class: 'hint', text: '(10 digits; this is your identity, one per person)' })), mobile,
     el('label', { for: 'f-email' }, '6. Email ', el('span', { class: 'hint', text: '(optional)' })), email,
     keep.playerId ? null : el('label', {}, nSelfie + '. Selfie ', el('span', { class: 'hint', text: '(face clearly visible, so organizers know who is who)' })),
     keep.playerId ? null : photoPicker(function (d, t) { photo = d; thumb = t || ''; clear(out); }),
     keep.hasId ? null : idBlock(ids, nId + '. '),
+    nGuests ? [el('label', {}, nGuests + '. Bringing guests? (optional)'),
+      el('div', { class: 'hint', text: 'Up to 4 guests. They are approved automatically once you are approved. No ID needed.' }), guestBox, guestAdd] : null,
     el('label', { class: 'check', for: 'f-consent' }, consent, el('span', { text: nConsent + '. I agree my name, mobile and photograph can be used by SCU and the organizers to identify players and may be shown at the event. SCU may keep my name, mobile and photograph after the event for as long as it considers appropriate, including for planning future editions. ID images are deleted 90 days after the event closes. You may ask SCU to delete them.' })),
     rules.node, rulesNote,
     out, submit);
+  fillSports();
   syncRules();
   if (keep.playerId) { complexSel.lock(); name.readOnly = true; mobile.readOnly = true; }
   add(root, form);
@@ -1752,6 +1808,7 @@ function rulesBlock(doc, num) {
 
 function registered(root, r, keep) {
   clear(root);
+  var gs = r.guests, gAdded = gs && gs.added || 0, gSkipped = gs && gs.skipped || [];
   add(root, el('div', { class: 'card' },
     el('h2', { text: r.already ? 'You are already registered' : 'Registered!' }),
     el('div', { class: 'muted', text: 'Your registration number' }),
@@ -1761,7 +1818,12 @@ function registered(root, r, keep) {
       msg('warn', 'Next step: ask your complex lead ' + r.rep + ' to approve you. Until then you can\'t be picked for a match.'),
     r.failed && r.failed.length ? msg('bad', 'Not registered: ' + r.failed.map(function (f) { return sportName(f.sport) + ' (' + f.error + ')'; }).join(' ')) : null,
     r.hasId === false ? msg('warn', 'We don\'t have your ID yet. Please add it.') : null,
+    gAdded ? msg('good', gAdded + (gAdded === 1 ? ' guest' : ' guests') + ' added. Your guests will be approved automatically once you are approved.') : null,
+    gSkipped.length ? msg('warn', 'Guests not added: ' + gSkipped.map(function (s) { return s.name + ' (' + s.reason + ')'; }).join('; ') + '.') : null,
+    gAdded || gSkipped.length || r.guestsAsked ? el('p', { class: 'hint', text: 'You can add more guests later (up to 4 in total) and download their QR codes from Match Centre.' }) : null,
     el('p', { class: 'hint', text: 'Take a screenshot of this screen.' }),
+    el('p', { class: 'hint', text: 'To see your matches and your complex\'s matches later: open Match Centre and enter your mobile number at the top. It works once your complex lead has approved you. You can also add guests and download QR codes there.' }),
+    el('a', { class: 'btn sec full', href: '?p=results', style: 'display:block;text-align:center;text-decoration:none;margin-bottom:8px' }, 'Match Centre and My Matches'),
     el('button', { class: 'sec full', onclick: function () { registerForm(root, keep); } }, 'Register for more sports'),
     r.hasId === false ? addIdButton(root, keep.mobile) : null));
 }
@@ -1816,8 +1878,8 @@ function spectatorForm(root) {
   } },
     el('h2', { text: 'Spectator registration' }),
     el('p', { class: 'muted', text: 'For residents and guests coming to watch. Your complex lead, or a committee member who knows you, approves you.' }),
-    chooserLabel(complexSel, '1. The complex you are coming from'), complexSel.node,
-    el('label', { for: 's-name' }, '2. Full name'), name,
+    el('label', { for: 's-name' }, '1. Full name'), name,
+    chooserLabel(complexSel, '2. The complex you are coming from'), complexSel.node,
     el('label', { for: 's-mobile' }, '3. Mobile number ', el('span', { class: 'hint', text: '(10 digits; one registration per person)' })), mobile,
     el('label', {}, '4. Selfie ', el('span', { class: 'hint', text: '(face clearly visible, so security can match you at the gate)' })),
     photoPicker(function (d) { photo = d; thumb = ''; clear(out); spectatorThumb(d).then(function (t) { if (photo === d) thumb = t; }); }),
@@ -2677,15 +2739,15 @@ function scoreEditor(f, reload) {
           });
         });
       });
-      // TT and tennis: save after each rubber so the live results page shows the tie score.
+      // TT and tennis: save after each rubber so Match Centre shows the tie score.
       var prog = r.kind === 'racket' ? el('button', { class: 'sec' }, 'Save progress') : null;
       if (prog) prog.onclick = once(function () {
         clear(out);
         return busy(prog, api('score.progress', { matchId: f.matchId, score: getScore() })).then(function (x) {
-          if (!x.ok) add(out, msg('bad', x.error)); else { add(out, msg('good', 'Saved. Live results now show: ' + x.summary)); toast('Progress saved'); }
+          if (!x.ok) add(out, msg('bad', x.error)); else { add(out, msg('good', 'Saved. Match Centre now shows: ' + x.summary)); toast('Progress saved'); }
         });
       });
-      if (prog) add(s, el('p', { class: 'hint', style: 'margin-top:12px', text: 'Tap Save progress after each finished game or rubber, so the live results page shows the score. Enter finished games only.' }));
+      if (prog) add(s, el('p', { class: 'hint', style: 'margin-top:12px', text: 'Tap Save progress after each finished game or rubber, so Match Centre shows the score. Enter finished games only.' }));
       add(s, el('div', { class: 'row', style: 'margin-top:12px' },
         el('button', { class: 'sec', onclick: dismiss }, 'Close'), prog, save));
     });
@@ -2904,7 +2966,8 @@ function showResults(r, t, saved) {
     if (!list.length) add(body, el('div', { class: 'card' }, el('p', { class: 'muted', text: my ? 'No matches here.' : 'No fixtures yet.' })));
   }
   S.meCard = S.meCard || playerCard();   // kept across the 30-second refresh, so typing isn't lost
-  add(root, [el('p', { class: 'hint res-time', style: 'margin:0 0 10px', text: resTime(t, saved) }), bar.node, el('div', { style: 'height:4px' }), body, S.meCard,
+  // The mobile box is the first thing on the page; scores stay right below it. Guests and QR sit under the scores.
+  add(root, [S.meCard, el('p', { class: 'hint res-time', style: 'margin:0 0 10px', text: resTime(t, saved) }), bar.node, el('div', { style: 'height:4px' }), body, guestsCard(),
     el('p', { class: 'hint res-time', style: 'text-align:center', text: resTime(t, saved) }),
     el('button', { class: 'sec full', onclick: function () { renderResults(); } }, 'Refresh now')]);
   draw();
@@ -2948,37 +3011,39 @@ function scorecardRows(f) {
 }
 // ---- My Matches on the public page: a player looks themselves up by mobile (no PIN). The phone remembers
 // the mobile; the server returns only their complex, sports and reschedule notices. No staff access.
+// The box sits at the very top of Match Centre. Once a player is recognised it shrinks to one line.
 function savedPlayer() { try { return JSON.parse(store('eu_player') || 'null'); } catch (e) { return null; } }
 function playerCard() {
-  var node = el('div');
-  var open = false;
+  var node = el('div', { id: 'mc-me' });
   function paint() {
     clear(node);
     var p = savedPlayer();
     if (p) {
-      add(node, el('p', { class: 'hint', style: 'margin:0 0 8px' }, 'My Matches is on for mobile ending ' + p.mobile.slice(-4) + '. ',
-        el('a', { href: '#', onclick: function (e) { e.preventDefault(); store('eu_player', null); store('eu_res', null); S.player = null; open = true; paint(); renderResults(); } }, 'Not you? Change')));
+      add(node, el('p', { class: 'hint', style: 'margin:0 0 8px' }, 'My Matches is on for ••••' + p.mobile.slice(-4) + ' · ',
+        el('a', { href: '#', onclick: function (e) { e.preventDefault(); store('eu_player', null); store('eu_res', null); S.player = null; S.gl = null; S.guestNode = null; paint(); renderResults(); setTimeout(function () { var i = $('p-mobile'); if (i) i.focus(); }, 0); } }, 'Not you?'),
+        ' ', el('a', { href: '#mc-guests' }, 'My QR and guests')));
       return;
     }
-    if (!open) { add(node, el('button', { class: 'sec full', style: 'margin-bottom:12px', onclick: function () { open = true; paint(); $('p-mobile').focus(); } }, 'My Matches')); return; }
     var mobile = mobileInput('p-mobile');
-    var out = el('div');
-    var go = el('button', { type: 'submit', class: 'full' }, 'Show my matches');
-    add(node, el('form', { class: 'card', novalidate: true, onsubmit: function (e) {
+    mobile.setAttribute('aria-describedby', 'p-hint');
+    var out = el('div', { 'aria-live': 'polite' });
+    var go = el('button', { type: 'submit' }, 'Show');
+    add(node, el('form', { class: 'card', style: 'border:2px solid var(--brand, #0b6b4a)', novalidate: true, 'aria-labelledby': 'p-title', onsubmit: function (e) {
       e.preventDefault(); clear(out);
       var m = mobile.value;
-      if (!/^\d{10}$/.test(m)) { add(out, msg('bad', 'Enter your 10-digit mobile number (digits only).')); return; }
+      if (!/^\d{10}$/.test(m)) { add(out, msg('bad', 'Enter your 10-digit mobile number (digits only).')); mobile.focus(); return; }
       busy(go, call('playerLookup', m)).then(function (r) {
         if (!r.ok) { add(out, msg('bad', r.error)); return; }
         if (!r.found) { add(out, msg('warn', 'This number isn\'t registered as a player, or isn\'t approved yet. Please check with your complex lead.')); return; }
         store('eu_player', JSON.stringify({ mobile: m, complex: r.player.complex, sports: r.player.sports }));
         store('eu_res', 'mine');
-        S.player = r.player; open = false; paint(); renderResults(); window.scrollTo(0, 0);
+        S.player = r.player; S.gl = null; S.guestNode = null; paint(); renderResults(); window.scrollTo(0, 0);
         showNotices(r.notices, function (ids) { call('playerNoticesSeen', m, ids); });
       });
-    } }, el('h2', { text: 'My Matches' }), el('label', { for: 'p-mobile' }, 'Enter your 10-digit mobile number'), mobile,
-      el('p', { class: 'hint', text: 'Use the mobile you registered with. It is saved on this phone only.' }), out,
-      el('div', { class: 'row' }, el('button', { type: 'button', class: 'sec', onclick: function () { open = false; paint(); } }, 'Cancel'), go)));
+    } }, el('h2', { id: 'p-title', text: 'Enter your mobile number to see your matches' }),
+      el('label', { for: 'p-mobile' }, 'Your 10-digit mobile number'),
+      el('div', { class: 'row' }, el('div', { class: 'grow' }, mobile), go),
+      el('p', { class: 'hint', id: 'p-hint', text: 'Use the mobile you registered with. It is saved on this phone only. You can also just scroll down for all scores.' }), out));
   }
   paint();
   return node;
@@ -2990,11 +3055,147 @@ function checkSavedPlayer() {
   S.player = { complex: p.complex, sports: p.sports };
   call('playerLookup', p.mobile).then(function (r) {
     if (!r.ok) return;
-    if (!r.found) { store('eu_player', null); S.player = null; if (S.meCard) S.meCard.replaceWith(S.meCard = playerCard()); renderResults(); return; }
+    if (!r.found) { store('eu_player', null); S.player = null; S.gl = null; S.guestNode = null; if (S.meCard) S.meCard.replaceWith(S.meCard = playerCard()); renderResults(); return; }
     store('eu_player', JSON.stringify({ mobile: p.mobile, complex: r.player.complex, sports: r.player.sports }));
     S.player = r.player;
     showNotices(r.notices, function (ids) { call('playerNoticesSeen', p.mobile, ids); });
   });
+}
+
+// ---- My guests and QR images on Match Centre. A player may bring up to 4 guests. Each person has a QR
+// (the same gate QR as the pass page); it is returned even while Pending, but only an Approved one gets in.
+var GUEST_MAX = 4;
+function guestsCard() {
+  var p = savedPlayer();
+  if (!p) return null;
+  if (!S.guestNode) { S.guestNode = el('div', { id: 'mc-guests' }); S.guestForm = null; }
+  if (S.gl) paintGuests(); else if (!S.glBusy) loadGuests();
+  return S.guestNode;
+}
+function loadGuests() {
+  var p = savedPlayer();
+  if (!p) return;
+  var node = S.guestNode; S.glBusy = true;
+  call('guestList', p.mobile).then(function (r) {
+    S.glBusy = false;
+    if (S.guestNode !== node) return;   // the reader changed player meanwhile
+    S.gl = r; paintGuests();
+  });
+}
+function qrApproved(x) { return !!x && x.status === 'Approved'; }
+function qrBlock(x, role, complexName) {
+  var ok = /^[0-9a-f]{24}$/.test((x && x.code) || '');
+  if (!ok) return null;
+  var ready = qrApproved(x), box = el('div', { class: 'qrbox', style: 'width:200px;margin:8px 0 4px' });
+  box.innerHTML = qrSvg(PASS_BASE + '?p=scan&c=' + x.code);   // our own generator; the code was checked above
+  var svg = box.querySelector('svg'); if (svg) svg.setAttribute('aria-label', 'QR code for ' + x.name);
+  var note = el('p', { class: 'msg ' + (ready ? 'good' : 'warn'), style: 'margin:0 0 6px', text: ready ? 'Approved - show this at the gate' : 'Entry will only be allowed once this QR is approved.' });
+  var out = el('div', { 'aria-live': 'polite' });
+  var dl = el('button', { type: 'button', class: 'sec', onclick: function () { downloadQr(x, role, complexName, out); } }, 'Download image');
+  dl.setAttribute('aria-label', 'Download QR image for ' + x.name);
+  return el('div', { class: 'qrcard' }, box, note, dl, out);
+}
+// Draws the QR with the name and rules onto a canvas and saves it as a PNG. If the phone will not download
+// it, the picture is shown so it can be pressed and held to save.
+function downloadQr(x, role, complexName, out) {
+  clear(out);
+  if (!/^[0-9a-f]{24}$/.test(x.code || '')) return;
+  var ready = qrApproved(x), W = 720, H = 1000;
+  var img = new Image();
+  img.onload = function () {
+    var c = document.createElement('canvas'); c.width = W; c.height = H;
+    var g = c.getContext('2d');
+    g.fillStyle = '#fff'; g.fillRect(0, 0, W, H); g.textAlign = 'center'; g.fillStyle = '#111';
+    g.font = 'bold 44px sans-serif'; g.fillText(String(x.name || '').slice(0, 30), W / 2, 70);
+    g.font = '30px sans-serif'; g.fillText(complexName || '', W / 2, 115);
+    g.fillText(role, W / 2, 158);
+    g.imageSmoothingEnabled = false; g.drawImage(img, 60, 190, 600, 600);
+    g.font = 'bold 30px sans-serif'; g.fillStyle = ready ? '#0b6b4a' : '#9a5b00';
+    g.fillText(ready ? 'Approved - show this at the gate' : 'Entry will only be allowed once this QR is approved.', W / 2, 850, W - 40);
+    g.font = '26px sans-serif'; g.fillStyle = '#333'; g.fillText('Entry is allowed only once approved', W / 2, 900);
+    g.fillText('Uphoria', W / 2, 945);
+    var fname = 'uphoria-qr-' + String(x.name || 'pass').replace(/[^A-Za-z0-9]+/g, '-').replace(/^-|-$/g, '').toLowerCase() + '.png';
+    function show(url) {
+      var pic = el('img', { src: url, alt: 'QR image for ' + x.name + '. Press and hold to save it.', style: 'width:100%;max-width:360px;border:1px solid var(--line);border-radius:10px' });
+      add(out, [el('p', { class: 'hint', text: 'Could not save directly. Press and hold the picture, then choose Save image.' }), pic]);
+    }
+    try {
+      c.toBlob(function (b) {
+        if (!b) { show(c.toDataURL('image/png')); return; }
+        var url = URL.createObjectURL(b), a = document.createElement('a');
+        if (!('download' in a)) { show(url); return; }
+        a.href = url; a.download = fname; a.style.display = 'none'; document.body.appendChild(a); a.click();
+        setTimeout(function () { a.remove(); URL.revokeObjectURL(url); }, 4000);
+        add(out, el('p', { class: 'hint', text: 'Image saved: ' + fname }));
+      }, 'image/png');
+    } catch (e) { show(c.toDataURL('image/png')); }
+  };
+  img.onerror = function () { add(out, msg('bad', 'Could not make the image. Please take a screenshot of the QR instead.')); };
+  img.src = 'data:image/svg+xml;charset=utf-8,' + encodeURIComponent(qrSvg(PASS_BASE + '?p=scan&c=' + x.code));
+}
+function guestForm() {
+  if (S.guestForm) return S.guestForm;
+  var name = el('input', { id: 'g-name', type: 'text', autocomplete: 'off', maxlength: '60', placeholder: 'Full name' });
+  var mob = mobileInput('g-mobile');
+  var out = el('div', { 'aria-live': 'polite' });
+  var go = el('button', { type: 'submit', class: 'full' }, 'Add guest');
+  var f = el('form', { novalidate: true, 'aria-label': 'Add a guest', onsubmit: function (e) {
+    e.preventDefault(); clear(out);
+    var p = savedPlayer(); if (!p) return;
+    if (!name.value.trim()) { add(out, msg('bad', 'Enter your guest\'s name.')); name.focus(); return; }
+    if (!/^\d{10}$/.test(mob.value)) { add(out, msg('bad', 'Enter your guest\'s 10-digit mobile number (digits only).')); mob.focus(); return; }
+    busy(go, call('guestAdd', p.mobile, name.value.trim(), mob.value)).then(function (r) {
+      if (!r.ok) { add(out, msg('bad', r.error)); return; }
+      name.value = ''; mob.value = ''; toast('Guest added');
+      loadGuests();
+    });
+  } }, el('h3', { style: 'margin:12px 0 4px', text: 'Add a guest' }),
+    el('label', { for: 'g-name' }, 'Guest\'s name'), name,
+    el('label', { for: 'g-mobile' }, 'Guest\'s mobile number'), mob,
+    el('div', { style: 'height:8px' }), go, out);
+  S.guestForm = f;
+  return f;
+}
+function paintGuests() {
+  var node = S.guestNode, r = S.gl;
+  if (!node || !r) return;
+  clear(node);
+  if (!r.ok) { add(node, el('div', { class: 'card' }, el('h2', { text: 'My guests' }), msg('info', r.error || 'Could not load your guests just now.'),
+    el('button', { type: 'button', class: 'sec', onclick: function () { S.gl = null; guestsCard(); } }, 'Try again'))); return; }
+  if (!r.found) return;
+  var pl = r.player, gs = r.guests || [], max = r.max || GUEST_MAX;
+  var card = el('div', { class: 'card' }, el('h2', { id: 'g-title', text: 'My guests (' + gs.length + ' of ' + max + ')' }));
+  if (!qrApproved(pl)) add(card, msg('info', 'Your guests get approved automatically once you are approved.'));
+  if (!gs.length) add(card, el('p', { class: 'muted', text: 'No guests yet. Add up to ' + max + ' people you are bringing to watch.' }));
+  var list = el('ul', { style: 'list-style:none;margin:0;padding:0', 'aria-labelledby': 'g-title' });
+  gs.forEach(function (g) {
+    var rm = el('button', { type: 'button', class: 'sec', 'aria-label': 'Remove ' + g.name, onclick: function () {
+      confirmBox('Remove ' + g.name + '?', 'Their QR will stop working and the place will be free for someone else.', 'Remove', true).then(function (yes) {
+        if (!yes) return;
+        var p = savedPlayer(); if (!p) return;
+        busy(rm, call('guestRemove', p.mobile, g.spectatorId)).then(function (x) {
+          if (!x.ok) { toast(x.error, true); return; }
+          toast('Guest removed'); loadGuests();
+        });
+      });
+    } }, 'Remove');
+    add(list, el('li', { class: 'item' }, el('div', { class: 'grow' }, el('div', { class: 'name', text: g.name }), el('div', { class: 'sub', text: g.mobile ? '••••' + String(g.mobile).slice(-4) : '' })),
+      el('span', { class: 'badge ' + (qrApproved(g) ? 'good' : 'warn'), text: qrApproved(g) ? 'Approved' : 'Pending' }), ' ', rm));
+  });
+  add(card, list);
+  if (gs.length < max) add(card, guestForm()); else add(card, el('p', { class: 'hint', text: 'You have added the most guests allowed (' + max + '). Remove one to add another.' }));
+  add(node, card);
+  // QR images: the player's own, then one per guest.
+  var qc = el('div', { class: 'card' }, el('h2', { text: 'My QR' }));
+  var mine = qrBlock({ name: pl.firstName || pl.name, code: pl.code, status: pl.status }, 'Player', pl.complexName);
+  add(qc, mine || el('p', { class: 'muted', text: 'Your QR is not ready yet.' }));
+  if (gs.length) add(qc, el('h3', { style: 'margin:16px 0 0', text: 'Guest QRs' }));
+  gs.forEach(function (g) {
+    var b = qrBlock(g, 'Guest of ' + (pl.firstName || pl.name), pl.complexName);
+    add(qc, el('div', { style: 'margin-top:10px' }, el('div', { class: 'name', text: g.name }), b || el('p', { class: 'muted', text: 'QR not ready yet.' })));
+  });
+  add(qc, el('p', { class: 'hint', text: 'Entry is allowed only once approved. Show the QR at the gate, or download it to keep.' }));
+  add(node, qc);
 }
 document.addEventListener('visibilitychange', function () {
   if (document.visibilityState === 'visible' && renderResults.pending) { renderResults.pending = false; renderResults(true); }
@@ -3019,6 +3220,21 @@ function passView(root, ask) {
   var my = ++PASS_SEQ, sp = ask ? null : savedPass();
   if (!sp) { passAsk(root, ''); return; }
   showPass(root, sp, '');   // the saved pass shows at once, then it is checked with the server
+  if (sp.guestOf) {   // a guest's pass is re-checked through the inviting player's mobile
+    call('guestPass', sp.mobile, sp.spectatorId).then(function (r) {
+      if (my !== PASS_SEQ) return;
+      if (!r.ok) { showPass(root, sp, 'Showing your saved QR. We could not refresh it just now.'); return; }
+      if (r.found && r.approved && r.code) {
+        var ng = { mobile: sp.mobile, spectatorId: sp.spectatorId, code: r.code, first: r.firstName, type: 'spectator', guestOf: sp.guestOf, complexName: r.complexName };
+        store('eu_pass', JSON.stringify(ng));
+        if (ng.code !== sp.code) showPass(root, ng, '');
+        return;
+      }
+      store('eu_pass', null);
+      passAsk(root, r.message || '');
+    });
+    return;
+  }
   call('passLookup', sp.mobile).then(function (r) {
     if (my !== PASS_SEQ) return;
     if (!r.ok) { showPass(root, sp, 'Showing your saved QR. We could not refresh it just now.'); return; }
@@ -3051,7 +3267,43 @@ function passAsk(root, note, prefill) {
     });
   } }, el('h2', { text: 'Your gate pass' }), el('label', { for: 'q-mobile' }, 'Enter the mobile number you registered with'), mobile,
     el('p', { class: 'hint', text: 'Players and spectators both get a QR once approved. It is saved on this phone, so you can open it again without typing.' }), out,
-    el('div', { class: 'row' }, el('button', { type: 'button', class: 'sec', onclick: function () { PASS_SEQ++; renderRegister(); } }, 'Back'), go)));
+    el('div', { class: 'row' }, el('button', { type: 'button', class: 'sec', onclick: function () { PASS_SEQ++; renderRegister(); } }, 'Back'), go),
+    el('button', { type: 'button', class: 'sec full', style: 'margin-top:12px', onclick: function () { guestAsk(root); } }, 'I\'m a guest: enter the mobile of the player who invited me')));
+  window.scrollTo(0, 0);
+}
+// A guest has no registration of their own: they give the inviting player's mobile, pick their own name from
+// that player's guest list (names only), and get their pass.
+function guestAsk(root, note, prefill) {
+  clear(root); setTheme();
+  var mobile = mobileInput('gq-mobile', prefill || ''), out = el('div', { 'aria-live': 'polite' }), names = el('div');
+  var go = el('button', { type: 'submit', class: 'full' }, 'Find my name');
+  if (note) add(out, msg('info', note));
+  add(root, el('form', { class: 'card', novalidate: true, onsubmit: function (e) {
+    e.preventDefault(); clear(out); clear(names);
+    var m = mobile.value;
+    if (!/^\d{10}$/.test(m)) { add(out, msg('bad', 'Enter the player\'s 10-digit mobile number (digits only).')); return; }
+    var my = ++PASS_SEQ;
+    busy(go, call('guestPassNames', m)).then(function (r) {
+      if (my !== PASS_SEQ) return;
+      if (!r.ok) { add(out, msg('bad', r.error)); return; }
+      if (!r.found || !(r.guests || []).length) { add(out, msg('info', 'We could not find any guests under that number. Please check it with the player who invited you.')); return; }
+      add(names, [el('p', { id: 'gq-who', text: 'Guests of ' + (r.playerFirstName || 'this player') + '. Tap your name:' }),
+        el('div', { role: 'group', 'aria-labelledby': 'gq-who' }, r.guests.map(function (g) {
+          return el('button', { type: 'button', class: 'sec full', style: 'margin-bottom:8px', onclick: function (ev) {
+            var btn = ev.currentTarget, my2 = ++PASS_SEQ;
+            busy(btn, call('guestPass', m, g.spectatorId)).then(function (x) {
+              if (my2 !== PASS_SEQ) return;
+              if (!x.ok) { clear(out); add(out, msg('bad', x.error)); return; }
+              if (!x.found || !x.approved || !/^[0-9a-f]{24}$/.test(x.code || '')) { clear(out); add(out, msg('info', x.message || 'Awaiting approval. Your QR will appear once the player is approved.')); return; }
+              store('eu_pass', JSON.stringify({ mobile: m, spectatorId: g.spectatorId, code: x.code, first: x.firstName || g.name, type: 'spectator', guestOf: r.playerFirstName || 'player', complexName: x.complexName }));
+              showPass(root, savedPass(), '');
+            });
+          } }, g.name);
+        }))]);
+    });
+  } }, el('h2', { text: 'Guest pass' }), el('label', { for: 'gq-mobile' }, 'Mobile number of the player who invited you'), mobile,
+    el('p', { class: 'hint', text: 'Only names are shown. Pick yours to see your QR.' }), out, names,
+    el('div', { class: 'row' }, el('button', { type: 'button', class: 'sec', onclick: function () { PASS_SEQ++; passAsk(root, ''); } }, 'Back'), go)));
   window.scrollTo(0, 0);
 }
 function showPass(root, p, note) {
@@ -3059,10 +3311,11 @@ function showPass(root, p, note) {
   if (!p || !/^[0-9a-f]{24}$/.test(p.code || '')) { passAsk(root, ''); return; }
   var qr = el('div', { class: 'qrbox' });
   qr.innerHTML = qrSvg(PASS_BASE + '?p=scan&c=' + p.code);   // our own generator; the code was checked above
+  var kind = p.type === 'spectator' ? (p.guestOf ? 'Guest of ' + p.guestOf : 'Spectator') : 'Player';
   add(root, el('div', { class: 'card pass' },
-    el('div', { class: 'muted', text: 'Gate pass' }),
+    el('div', { class: 'muted', text: p.guestOf ? 'Guest gate pass' : 'Gate pass' }),
     el('div', { class: 'pass-name', text: p.first || '' }),
-    el('div', { class: 'pass-sub', text: (p.complexName ? p.complexName + ' · ' : '') + (p.type === 'spectator' ? 'Spectator' : 'Player') }),
+    el('div', { class: 'pass-sub', text: (p.complexName ? p.complexName + ' · ' : '') + kind }),
     qr,
     el('p', { class: 'hint', style: 'text-align:center', text: 'Show this QR to the security guard at the gate. Turn your screen brightness up.' }),
     note ? msg('info', note) : null,
@@ -3091,10 +3344,11 @@ function renderScan() {
     if (!r.approved) { add(root, el('div', { class: 'card scan' }, el('div', { class: 'scan-banner wait', text: 'Not approved yet' }),
       el('div', { class: 'scan-body' }, el('p', { text: 'This person has not been approved yet. Please ask them to check with their complex representative or the organising committee.' }), again))); return; }
     var err = el('div'), id;
-    if (r.idVerified) id = el('div', { class: 'scan-id ok', text: '✓ ID verified' + (r.verifiedBy ? ' by ' + r.verifiedBy : '') });
+    if (r.isGuest) id = null;
+    else if (r.idVerified) id = el('div', { class: 'scan-id ok', text: '✓ ID verified' + (r.verifiedBy ? ' by ' + r.verifiedBy : '') });
     else id = el('div', { class: 'scan-id ask', text: 'Please show your ID to the security guard.' });
     var vb = null;
-    if (r.canVerify && !r.idVerified) {
+    if (r.canVerify && !r.idVerified && !r.isGuest) {
       vb = el('button', { type: 'button', class: 'full', style: 'margin-top:12px' }, 'Mark ID verified');
       vb.onclick = function () {
         busy(vb, api('id.verify', { kind: r.type, id: r.id, playerId: r.type === 'player' ? r.id : undefined, status: 'Verified' })).then(function (x) {
@@ -3106,9 +3360,10 @@ function renderScan() {
     add(root, el('div', { class: 'card scan' },
       el('div', { class: 'scan-banner ok', text: '✓ Approved' }),
       el('div', { class: 'scan-body' },
-        r.photo ? el('img', { class: 'scan-photo', src: r.photo, alt: 'Photo of ' + r.name }) : el('div', { class: 'scan-photo' }),
+        r.photo ? el('img', { class: 'scan-photo', src: r.photo, alt: 'Photo of ' + r.name }) : (r.isGuest ? null : el('div', { class: 'scan-photo' })),
         el('div', { class: 'scan-name', text: r.name }),
-        el('div', { class: 'scan-line', text: r.complexName + ' · ' + (r.type === 'spectator' ? 'Spectator' : 'Player') }),
+        el('div', { class: 'scan-line', text: r.complexName + ' · ' + (r.isGuest ? 'Guest' : r.type === 'spectator' ? 'Spectator' : 'Player') }),
+        r.isGuest ? el('div', { class: 'scan-line', style: 'font-weight:700', text: 'Guest of ' + r.guestOf }) : null,
         el('a', { class: 'scan-mobile', href: 'tel:' + r.mobile, text: r.mobile }),
         id, vb, err,
         el('div', { class: 'scan-foot' }, 'Gate use only. The face above should match the person in front of you.',
@@ -3208,7 +3463,7 @@ function attendeeView() {
       return el('tr', {},
         el('td', { class: 'att-no', text: String(i + 1) }),
         wantPhotos ? el('td', { class: 'att-ph', 'data-k': p.kind + ':' + p.id }) : null,
-        el('td', { text: p.name }),
+        el('td', {}, p.name, p.isGuest ? el('div', { class: 'muted', style: 'font-size:12px', text: 'Guest of ' + p.guestOf }) : null),
         el('td', { text: p.type }),
         el('td', { text: p.complexName }),
         el('td', { text: p.mobile }),
@@ -3253,7 +3508,7 @@ function attendeeView() {
 
 // ---------- boot
 if (PAGE === 'staff') { $('subtitle').textContent = 'Organizers'; renderStaff(); }
-else if (PAGE === 'results') { $('subtitle').textContent = 'Live results'; checkSavedPlayer(); renderResults(); }
+else if (PAGE === 'results') { $('subtitle').textContent = 'Match Centre'; checkSavedPlayer(); renderResults(); }
 else if (PAGE === 'spectator') { $('subtitle').textContent = 'Spectators'; spectatorHome(); }
 else if (PAGE === 'scan') renderScan();
 else renderRegister();
