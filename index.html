@@ -2288,7 +2288,7 @@ function staffHome() {
   ({ squads: squadsTab, spectators: spectatorsTab, matches: matchesTab, committee: committeeTab, ids: idsTab, gate: gateTab, pin: pinTab })[S.tab](body);
 }
 
-function gateTab(body) { add(body, attendeeCard()); }
+function gateTab(body) { add(body, [attendeeCard(), registerCard()]); }
 // PIN entry tab for gate verifiers: the same box that sits at the bottom of Match Centre (a QR scan itself opens from the phone's camera).
 function pinTab(body) { add(body, gateStaffCard()); }
 
@@ -2425,6 +2425,17 @@ function drawSquad(holder, complex, sport, r) {
       el('div', { style: 'text-align:right' }, el('span', { class: 'badge ' + (approved === r.players.length ? 'good' : 'warn'), text: approved + ' approved' }))),
     r.frozen ? msg('warn', 'Frozen: ' + r.frozen + (r.committee ? ' You can still edit as committee.' : '')) : null);
   if (!r.players.length) add(card, el('p', { class: 'muted', text: 'No one has registered yet. Share the registration link with your players.' }));
+  // One tap for everyone still waiting (not yourself: nobody approves their own registration).
+  var waiting = r.players.filter(function (p) { return p.status !== 'Approved' && !(r.me && r.me.mobile && r.me.mobile === p.mobile); });
+  if (r.canEdit && waiting.length > 1) add(card, el('button', { class: 'full', style: 'margin:8px 0', onclick: once(function (b) {
+    return confirmBox('Approve ' + waiting.length + ' players?', 'Everyone waiting in ' + complexName(complex) + ' ' + sportName(sport) + ' will be approved. Check the photos and IDs first if you need to.', 'Approve all').then(function (y) {
+      if (!y) return;
+      return busy(b, api('squad.approveAll', { complex: complex, sport: sport })).then(done(function (x) {
+        toast('Approved ' + x.approved + (x.skippedSelf ? ' (your own registration needs another committee member)' : ''));
+        reload(function () { waiting.forEach(function (p) { p.status = 'Approved'; }); });
+      }));
+    });
+  }) }, 'Approve all waiting (' + waiting.length + ')'));
   r.players.forEach(function (p) {
     var thumb = el('button', { class: 'thumb', 'aria-label': 'Show photo of ' + p.name, onclick: function () { showPhoto(p); } }, p.hasPhoto ? '…' : 'No photo');
     if (p.hasPhoto) photoThumb(p.playerId, function (src) {
@@ -3957,6 +3968,128 @@ function attendeeView() {
   }
 
   load();
+}
+
+// ---------- registration register (owner): paper backup attendance register
+// Everyone registered, complex by complex, A to Z, a small photo, mobile, sports, and the guests they bring in one merged
+// block, with tick boxes for each event day. Black and white friendly. registerHtml() is plain JS with no page
+// dependencies: tools/register-pdf.js reads it from this file between the markers, so the app and the .bat share one layout.
+READ_ACTIONS['register.list'] = 1; READ_ACTIONS['register.photos'] = 1;
+// REGISTER-RENDER-START
+function registerHtml(data, photos) {
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  function esc(x) { return String(x == null ? '' : x).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  var days = (data.days || []).map(function (d) { var t = new Date(d + 'T00:00:00'); return isNaN(t) ? { a: d, b: '' } : { a: DOW[t.getDay()], b: t.getDate() + ' ' + MON[t.getMonth()] }; });
+  var dayHead = days.map(function (d) { return '<th class="dy">' + esc(d.a) + '<br>' + esc(d.b) + '</th>'; }).join('');
+  var colgroup = '<colgroup><col style="width:7mm"><col style="width:16mm"><col style="width:54mm"><col style="width:26mm">' + days.map(function () { return '<col style="width:10mm">'; }).join('') + '<col><col style="width:26mm">' + days.map(function () { return '<col style="width:10mm">'; }).join('') + '</colgroup>';
+  var boxes = days.map(function () { return '<td class="bx"><i></i></td>'; }).join('');
+  var groups = [], by = {};
+  data.people.forEach(function (p) { var g = by[p.complex]; if (!g) { g = by[p.complex] = { code: p.complex, name: p.complexName, people: [] }; groups.push(g); } g.people.push(p); });
+  function count(list) {
+    var c = { players: 0, spectators: 0, guests: 0, pending: 0 };
+    list.forEach(function (p) {
+      if (p.kind === 'player') c.players++; else c.spectators++;
+      if (p.status !== 'Approved') c.pending++;
+      c.guests += p.guests.length;
+    });
+    c.total = c.players + c.spectators + c.guests; return c;
+  }
+  var all = count(data.people);
+  var sum = groups.map(function (g) {
+    var c = count(g.people);
+    return '<tr><td>' + esc(g.name) + '</td><td class="n">' + c.players + '</td><td class="n">' + c.spectators + '</td><td class="n">' + c.guests + '</td><td class="n"><b>' + c.total + '</b></td><td class="n">' + c.pending + '</td></tr>';
+  }).join('');
+  var cover = '<section class="cover"><h1>Uphoria 2026</h1><h2>Registration and attendance register</h2>' +
+    '<p class="meta">Backup copy for the gate and the committee. Generated ' + esc(data.generatedAt) + '. Printed in black and white.</p>' +
+    '<table class="sum"><thead><tr><th>Complex</th><th>Players</th><th>Spectators</th><th>Guests</th><th>Total people</th><th>Awaiting approval</th></tr></thead><tbody>' + sum +
+    '<tr class="tot"><td>All complexes</td><td class="n">' + all.players + '</td><td class="n">' + all.spectators + '</td><td class="n">' + all.guests + '</td><td class="n">' + all.total + '</td><td class="n">' + all.pending + '</td></tr></tbody></table>' +
+    '<h3>How to use this register</h3><ul>' +
+    '<li>Each complex starts on a new page. Names are in A to Z order. A player and the guests they bring sit together in one block.</li>' +
+    '<li>At the gate, match the face and the name, then tick the box for that day next to the person (and next to each guest who comes in).</li>' +
+    '<li><b>AWAITING APPROVAL</b> under a name means the lead has not approved yet. Check with the committee before letting that person in.</li>' +
+    '<li><b>ID checked</b> means a gate verifier or the committee has matched the ID to the person.</li>' +
+    '<li>Guests have no photo or ID: the player who invited them vouches for them. Keep the sheet safe and do not share or photograph it.</li></ul></section>';
+  var secs = groups.map(function (g) {
+    var c = count(g.people);
+    var rows = g.people.map(function (p, i) {
+      var n = Math.max(1, p.guests.length), h = Math.max(17, 8.5 * n) / n;
+      var photo = photos && photos[p.kind + ':' + p.id];
+      var sub = [p.type + (p.gender ? ' · ' + p.gender : '')].concat(p.sports.length ? [p.sports.join(', ')] : []).join(' · ');
+      var info = '<b>' + esc(p.name) + '</b><span class="sub">' + esc(sub) + '</span>' +
+        '<span class="sub">' + esc(p.id) + (p.idVerified ? ' · ID checked' : '') + '</span>' +
+        (p.status !== 'Approved' ? '<span class="pend">AWAITING APPROVAL</span>' : '');
+      var out = '';
+      for (var k = 0; k < n; k++) {
+        var gu = p.guests[k], first = k === 0;
+        out += '<tr class="' + (first ? 'top' : '') + '" style="height:' + h.toFixed(1) + 'mm">';
+        if (first) {
+          out += '<td class="no" rowspan="' + n + '">' + (i + 1) + '</td><td class="ph" rowspan="' + n + '">' + (photo ? '<img src="' + photo + '" alt="">' : '<span>no photo</span>') + '</td>' +
+            '<td class="who" rowspan="' + n + '">' + info + '</td><td class="mob" rowspan="' + n + '">' + esc(p.mobile) + '</td>' +
+            days.map(function () { return '<td class="bx" rowspan="' + n + '"><i></i></td>'; }).join('');
+        }
+        if (gu) out += '<td class="gn">' + esc(gu.name) + (gu.status !== 'Approved' ? '<span class="pend">awaiting approval</span>' : '') + '</td><td class="mob">' + esc(gu.mobile) + '</td>' + boxes;
+        else out += '<td class="gn none">' + (first ? (p.kind === 'player' ? 'No guests' : '') : '') + '</td><td class="mob"></td>' + days.map(function () { return '<td class="bx"></td>'; }).join('');
+        out += '</tr>';
+      }
+      return out;
+    }).join('');
+    var title = esc(g.name) + ' <small>' + c.total + ' people: ' + c.players + ' players' + (c.spectators ? ', ' + c.spectators + ' spectators' : '') + ', ' + c.guests + ' guests</small>';
+    return '<section class="cx"><table>' + colgroup + '<thead><tr><th class="ttl" colspan="' + (6 + 2 * days.length) + '"><span>Uphoria 2026 attendance register</span>' + title + '</th></tr>' +
+      '<tr><th class="no">#</th><th>Photo</th><th>Player / spectator</th><th>Mobile</th>' + dayHead + '<th>Guests</th><th>Guest mobile</th>' + dayHead + '</tr></thead><tbody>' + rows + '</tbody></table></section>';
+  }).join('');
+  var css = '@page{size:A4 landscape;margin:8mm 8mm 11mm;@bottom-center{content:"Uphoria 2026 backup register · for gate use only · page " counter(page);font:8pt Arial,sans-serif;color:#000}}' +
+    '*{box-sizing:border-box}body{margin:0;font:9pt/1.2 Arial,Helvetica,sans-serif;color:#000;background:#fff;-webkit-print-color-adjust:exact;print-color-adjust:exact}' +
+    '.cover{page-break-after:always;break-after:page;max-width:230mm;margin:0 auto;padding:10mm 0}.cover h1{font-size:30pt;margin:0}.cover h2{font-size:17pt;font-weight:600;margin:2mm 0 4mm}' +
+    '.meta{font-size:10pt;margin:0 0 6mm}.cover h3{font-size:12pt;margin:7mm 0 2mm}.cover li{margin:1.2mm 0;font-size:10.5pt}' +
+    '.sum{border-collapse:collapse;width:100%;font-size:11pt}.sum th,.sum td{border:.3mm solid #000;padding:1.8mm 3mm;text-align:left}.sum th{background:#ddd}.sum .n{text-align:right}.sum .tot td{font-weight:700;border-top:.8mm solid #000}' +
+    '.cx{page-break-before:always;break-before:page}.cx:first-of-type{page-break-before:auto}' +
+    '.cx table{width:100%;border-collapse:collapse;table-layout:fixed}.cx thead{display:table-header-group}.cx tr{page-break-inside:avoid;break-inside:avoid}' +
+    '.cx th,.cx td{border:.25mm solid #000;padding:.8mm 1.5mm;vertical-align:middle;overflow:hidden}.cx th{background:#ddd;font-size:7.5pt;text-align:left}' +
+    '.cx th.ttl{background:#fff;font-size:15pt;border:0;border-bottom:.8mm solid #000;padding:0 0 1.5mm}.ttl span{float:right;font-size:8pt;font-weight:400;margin-top:2mm}.ttl small{font-size:9pt;font-weight:400;margin-left:3mm}' +
+    '.cx th.no,.no{text-align:center;padding:0}.cx th.dy{text-align:center;padding:.5mm 0;font-size:6.5pt;line-height:1.15}' +
+    '.cx tr.top td{border-top:.7mm solid #000}.ph{padding:.5mm!important;text-align:center}.ph img{display:block;width:14mm;height:17mm;object-fit:cover;margin:0 auto;filter:grayscale(1) contrast(1.1)}.ph span{font-size:6.5pt}' +
+    '.who b{display:block;font-size:10pt;word-break:break-word}.sub{display:block;font-size:7pt}.pend{display:block;font-size:6.5pt;font-weight:700;border:.25mm solid #000;padding:0 1mm;margin-top:.5mm;width:max-content;max-width:100%}' +
+    '.mob{font-size:8.5pt;white-space:nowrap}.gn{font-size:9pt}.gn.none{color:#555;font-size:7.5pt}.gn .pend{margin-top:.3mm}' +
+    '.bx{text-align:center;padding:0!important}.bx i{display:inline-block;width:5mm;height:5mm;border:.35mm solid #000}' +
+    '.bar{position:fixed;top:0;left:0;right:0;background:#222;color:#fff;padding:8px 12px;font:14px Arial;z-index:9}.bar button{font-size:14px;padding:5px 12px;margin-right:10px}.pad{height:44px}' +
+    '@media print{.bar,.pad{display:none!important}}';
+  return '<!doctype html><html><head><meta charset="utf-8"><title>Uphoria 2026 attendance register</title><style>' + css + '</style></head><body>' +
+    '<div class="bar"><button onclick="window.print()">Print / Save as PDF</button>Choose black and white, A4, landscape. Margins: default.</div><div class="pad"></div>' + cover + secs + '</body></html>';
+}
+// REGISTER-RENDER-END
+
+function registerCard() {
+  var status = el('p', { class: 'hint', text: '' });
+  return el('div', { class: 'card' }, el('h2', { text: 'Registration register (backup attendance)' }),
+    el('p', { class: 'hint', text: 'Everyone registered, complex by complex in A to Z order, with a small photo, mobile number and sports. The guests each player brings sit beside them, with tick boxes for each day. Opens in a new tab: choose Print, then Save as PDF (or a black-and-white printer). Takes about a minute with photos.' }),
+    el('button', { class: 'full', onclick: once(function (b) { return registerBuild(b, status); }) }, 'Make registration register'),
+    status);
+}
+
+function registerBuild(btn, status) {
+  var win = window.open('', '_blank');
+  if (!win) { status.textContent = 'Your browser blocked the new tab. Allow pop-ups for this page and try again.'; return Promise.resolve(); }
+  function say(t) { status.textContent = t; try { win.document.body.textContent = t; } catch (e) { /* tab closed */ } }
+  try { win.document.title = 'Uphoria register'; win.document.body.style.cssText = 'font:18px Arial;padding:30px'; } catch (e) { /* ignore */ }
+  say('Loading the list…');
+  return api('register.list', {}).then(function (r) {
+    if (!r.ok) { say(r.error); return; }
+    var need = r.people.filter(function (p) { return p.hasThumb; }), photos = {}, total = need.length;
+    function finish() {
+      var html = registerHtml(r, photos);
+      win.document.open(); win.document.write(html); win.document.close();
+      status.textContent = 'Done: ' + r.people.length + ' people. The register is open in another tab.';
+    }
+    (function next() {
+      if (!need.length) return finish();
+      say('Loading photos… ' + (total - need.length) + ' of ' + total);
+      var batch = need.splice(0, 25);
+      return api('register.photos', { items: batch.map(function (p) { return { kind: p.kind, id: p.id }; }) }).then(function (x) {
+        if (x.ok) Object.keys(x.photos).forEach(function (k) { photos[k] = x.photos[k]; });
+        return next();
+      });
+    })();
+  });
 }
 
 // ---------- mode badge (header)
