@@ -3226,7 +3226,7 @@ function committeeTab(body) {
         b.remove();
         r.log.forEach(function (l) { add(logCard, el('div', { class: 'item' }, el('div', { class: 'grow' }, el('div', { class: 'name', text: l.action + ' · ' + l.user }), el('div', { class: 'sub', text: l.time }), el('div', { class: 'sub', style: 'word-break:break-word', text: l.details })))); });
       });
-    }) }, 'Show last 150 changes'));
+    }) }, 'Show last 500 changes'));
     add(body, logCard);
   });
 }
