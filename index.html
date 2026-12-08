@@ -3621,7 +3621,7 @@ document.addEventListener('visibilitychange', function () {
 // The QR holds only a link with a random code. The scan page reads the live record, so an approval or
 // ID check made a minute ago shows at once. A guard needs no login; a VERIFIER or committee member
 // who is logged in on that phone also gets "Mark ID verified".
-var PASS_BASE = 'https://raj0023.github.io/uphoria/', PASS_SEQ = 0;
+var PASS_BASE = 'https://scu-udita.github.io/Uphoria/', PASS_SEQ = 0;
 function savedPass() { try { return JSON.parse(store('eu_pass') || 'null'); } catch (e) { return null; } }
 function qrSvg(text) {
   var q = new QRLIB.QRCode(-1, QRLIB.ECL.M); q.addData(text); q.make();
