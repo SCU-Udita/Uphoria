@@ -52,6 +52,8 @@
   .full { width:100%; }
   .row { display:flex; gap:8px; align-items:center; flex-wrap:wrap; }
   .row > * { flex:1; }
+  .pill { display:inline-block; min-width:22px; padding:0 8px; border-radius:99px; background:#b3261e; color:#fff; font-weight:700; text-align:center; }
+  tr.bad td { color:#b3261e; }
   .seg { display:flex; gap:8px; }
   .seg label { flex:1; margin:0; font-weight:600; border:1px solid #c9ced8; border-radius:10px; padding:12px; text-align:center; background:#fff; }
   .seg input { position:absolute; opacity:0; pointer-events:none; }
@@ -1596,11 +1598,19 @@ function renderRegister(opts) {
     if (!cfg.ok) { add(root, msg('bad', cfg.error)); return; }
     S.sports = cfg.sports; S.complexes = cfg.complexes; S.rulesDoc = cfg.rulesDoc; S.rulesVersion = cfg.rulesVersion; S.regOpen = cfg.regOpen;
     if (!cfg.regOpen) {
+      add(root, staffNotice());
       add(root, el('div', { class: 'card' }, el('h2', { text: 'Registration is closed' }), el('p', { text: 'Please contact your complex lead.' }), addIdButton(root), spectatorButton(root), passButton(root)));
       return;
     }
     registerForm(root, opts || {});
   }, function (fresh, saved) { return fresh.rulesVersion !== saved.rulesVersion; });
+}
+
+// Staff must not register here: a lead, committee member or verifier logs in on the Committee page.
+function staffNotice() {
+  return el('div', { class: 'msg warn staff-notice', role: 'note' },
+    el('b', { text: 'Are you a Committee member, Complex Lead or Gate Verifier? ' }), 'Don\'t register here. Log in on the Committee page. ',
+    el('a', { class: 'btn sec', href: '?p=staff', style: 'display:inline-block;margin-top:6px;text-decoration:none' }, 'Committee login'));
 }
 
 function addIdButton(root, mobile) {
@@ -1878,6 +1888,7 @@ function registerForm(root, keep) {
   applyMode();
   syncHome();
   if (keep.playerId) { complexSel.lock(); name.readOnly = true; mobile.readOnly = true; }
+  if (!keep.playerId) add(root, staffNotice());
   if (!keep.playerId) add(root, entryRules());
   add(root, form);
   if (!keep.playerId) add(root, addIdButton(root));
@@ -2065,11 +2076,106 @@ function renderStaff() {
   clear(app()).appendChild(el('div', { class: 'spin', text: 'Loading…' }));
   cached(app(), 'me', function () { return api('me'); }, function (r) {
     if (!r.ok) return loginView(r.error);
-    S.me = r.me; S.sports = r.sports; S.complexes = r.complexes;
+    S.me = r.me; S.sports = r.sports; S.complexes = r.complexes; S.invited = r.me.invited || 0;
     if (S.me.mustChange) return changePinView(true);
-    staffHome();
-    scheduleNotices();
-  }, function (r, saved) { return r.me.mustChange !== saved.me.mustChange; });   // a PIN reset, or a PIN just chosen
+    if (S.me.revoked && S.me.revoked.length) return revokedNotice(function () { S.me.revoked = null; continueStaff(); });
+    continueStaff();
+  }, function (r, saved) {   // a PIN reset or just chosen, a profile just completed, or a role removed
+    return r.me.mustChange !== saved.me.mustChange || !!r.me.profile !== !!saved.me.profile || !!r.me.revoked !== !!saved.me.revoked;
+  });
+}
+function continueStaff() {
+  if (S.me.profile && S.me.profile.pending) return profileView();
+  staffHome();
+  scheduleNotices();
+}
+function logOut() { store('eu_tok', null); S.token = null; rcClear(true); loginView(); }
+
+// The "your access was removed" pop-up: shown once at the next login. Someone left with no role is logged out after it.
+function revokedNotice(next) {
+  var list = S.me.revoked;
+  modal(function (s, close, setDismiss) {
+    function ok() {
+      close();
+      api('revoked.seen').then(function () {
+        rcClear(true);
+        if (!S.me.roles.length && !(S.me.profile && S.me.profile.pending)) return logOut();
+        next();
+      });
+    }
+    setDismiss(ok);
+    add(s, [el('h2', { text: 'Your access has changed' }),
+      list.map(function (r) { return el('p', { class: 'revoked-line', text: 'Your ' + r.roleWord + ' access' + (r.complexName ? ' for ' + r.complexName : '') + ' has been removed. Contact the organising committee.' }); }),
+      el('button', { class: 'full', onclick: ok }, 'OK')]);
+  });
+}
+
+// ---------- staff "Complete your profile": the only screen a new lead or committee member can reach until it is done
+function profileView() {
+  var p = S.me.profile;
+  setTheme(p.complex);
+  var hr = clear($('hdr-right'));
+  add(hr, el('button', { class: 'sec small', onclick: logOut }, 'Log out'));
+  $('subtitle').textContent = S.me.name + ' · ' + p.roleWord + ', ' + p.complexName;
+  var root = clear(app());
+  add(root, el('div', { class: 'spin', text: 'Loading…' }));
+  call('getPublicConfig').then(function (cfg) {
+    clear(root);
+    if (!cfg.ok) { add(root, msg('bad', cfg.error)); return; }
+    S.rulesDoc = cfg.rulesDoc; S.rulesVersion = cfg.rulesVersion; S.sports = cfg.sports;
+    var photo = '', thumb = '', ids = {}, plays = '';
+    var out = el('div');
+    var cx = S.complexes.filter(function (c) { return c.code === p.complex; })[0] || { sports: [] };
+    var sportSel = chooser('p-sport', function () { clear(out); }, true);
+    function applySports() {
+      var gv = (form.querySelector('input[name=pg]:checked') || {}).value || '', off = {};
+      S.sports.forEach(function (sp) { if (gv && sp.gender && sp.gender !== gv) off[sp.code] = sp.gender === 'F' ? 'Women only' : 'Men only'; });
+      sportSel.setOff(off);
+    }
+    sportSel.set(cx.sports.map(function (c) { var sp = S.sports.filter(function (x) { return x.code === c; })[0]; return { value: c, label: sp ? sp.name : c, sub: sp ? 'max ' + sp.cap : '' }; }), '');
+    sportSel.values = []; sportSel.value = '';
+    var yes = el('input', { type: 'radio', name: 'plays', value: 'Y', id: 'p-plays-y', onchange: syncPlays });
+    var no = el('input', { type: 'radio', name: 'plays', value: 'N', id: 'p-plays-n', onchange: syncPlays });
+    function pg(v, t) { return el('label', {}, el('input', { type: 'radio', name: 'pg', value: v, onchange: applySports }), el('span', { text: t })); }
+    var playBox = el('div', { style: 'display:none' },
+      el('label', { id: 'p-gender-l' }, 'Gender'), el('div', { class: 'seg', role: 'radiogroup', 'aria-labelledby': 'p-gender-l' }, pg('M', 'Male'), pg('F', 'Female')),
+      chooserLabel(sportSel, 'Which sport(s)?'), sportSel.node,
+      el('p', { class: 'hint', text: 'Your sport entries are approved by another committee member or lead, not by you.' }));
+    function syncPlays() { plays = yes.checked ? 'Y' : no.checked ? 'N' : ''; playBox.style.display = plays === 'Y' ? '' : 'none'; clear(out); }
+    var rules = rulesSection();
+    var submit = el('button', { type: 'submit', class: 'full', style: 'margin-top:12px' }, 'Save my profile');
+    var form = el('form', { class: 'card', novalidate: true, onsubmit: function (e) {
+      e.preventDefault(); clear(out);
+      var gv = (form.querySelector('input[name=pg]:checked') || {}).value || '';
+      var data = { photo: photo, thumb: thumb, idMain: ids.idMain || '', idOther: ids.idOther || '', rules: rules.checked(), rulesVersion: S.rulesVersion,
+                   plays: plays, gender: gv, sports: sportSel.values.slice() };
+      var miss = !data.photo ? 'Please take a selfie.' : (p.needsId && !data.idMain) ? 'Add a photo of your ID that shows your complex name.' :
+        !plays ? 'Please answer: will you also play in a sport?' : (plays === 'Y' && !gv) ? 'Choose gender.' : (plays === 'Y' && !data.sports.length) ? 'Pick the sport(s) you will play, or choose "No".' : rules.missing();
+      if (miss) { add(out, msg('bad', miss)); out.scrollIntoView({ block: 'center' }); return; }
+      busy(submit, api('profile.complete', data)).then(function (r) {
+        if (!r.ok) { if (r.rulesChanged) rules.reload(); add(out, msg('bad', r.error)); out.scrollIntoView({ block: 'center' }); return; }
+        ids = {};   // ID images are dropped from the page once the server has them
+        rcClear(true);
+        if (r.failed && r.failed.length) toast('Profile saved. Not registered: ' + r.failed.map(function (f) { return sportName(f.sport) + ' (' + f.error + ')'; }).join(' '), true);
+        else toast('Profile saved. Your ' + p.roleWord + ' access is now on.');
+        renderStaff();
+      });
+    } },
+      el('h2', { text: 'Complete your profile — ' + p.roleWord + ', ' + p.complexName }),
+      el('p', { class: 'muted', text: 'Your role is already set. You do not need to register as a spectator.' }),
+      el('label', { for: 'p-name' }, '1. Name'), el('input', { id: 'p-name', type: 'text', value: S.me.name, readOnly: true }),
+      el('label', { for: 'p-mobile' }, '2. Mobile ', el('span', { class: 'hint', text: '(this is your login; it can\'t be changed here)' })), el('input', { id: 'p-mobile', type: 'tel', value: p.mobile, readOnly: true }),
+      el('label', { for: 'p-complex' }, '3. Complex'), el('input', { id: 'p-complex', type: 'text', value: p.complexName, readOnly: true }),
+      el('label', {}, '4. Selfie ', el('span', { class: 'hint', text: '(face clearly visible, so organizers know who is who)' })),
+      photoPicker(function (d, t) { photo = d; thumb = t || ''; clear(out); }),
+      p.needsId ? idBlock(ids, '5. ') : el('p', { class: 'hint', text: 'You are from Udita, so no ID is needed.' }),
+      el('label', { id: 'p-plays-l' }, (p.needsId ? '6. ' : '5. ') + 'Will you also play in a sport?'),
+      el('div', { class: 'seg', role: 'radiogroup', 'aria-labelledby': 'p-plays-l' }, el('label', {}, yes, el('span', { text: 'Yes, I will play' })), el('label', {}, no, el('span', { text: 'No, I\'m only handling the ' + (p.role === 'COMMITTEE' ? 'committee work' : 'complex') }))),
+      playBox, rules.node, out, submit);
+    add(root, form);
+    rules.check();
+    window.scrollTo(0, 0);
+  });
 }
 
 // "dd/mm" from a day like "Sat 12 Dec".
@@ -2116,9 +2222,9 @@ function loginView(err) {
       if (!r.ok) { add(out, msg('bad', r.error)); return; }
       rcClear(true); S.token = r.token; store('eu_tok', r.token); renderStaff();
     });
-  } }, el('h2', { text: 'Organizer login' }), el('p', { class: 'muted', text: 'For complex leads and the organizing committee.' }),
+  } }, el('h2', { text: 'Committee login' }), el('p', { class: 'muted', text: 'Committee, Complex Leads and Verifiers log in here.' }),
     el('label', { for: 'l-mobile' }, 'Mobile'), mobile, el('label', { for: 'l-pin' }, 'PIN'), pin, out, btn,
-    el('p', { class: 'hint', style: 'margin-top:10px', text: 'First time? Ask the organizing committee for your starting PIN. You\'ll choose your own right after.' })));
+    el('p', { class: 'hint', style: 'margin-top:10px', text: 'First time? Your starting PIN is the last 6 digits of your mobile. You\'ll choose your own right after. Players and spectators: use the Registration page instead.' })));
 }
 
 function changePinView(first) {
@@ -2168,7 +2274,7 @@ function staffHome() {
   if (committee() || has('LEAD')) tabs.push(['spectators', 'Spectators']);
   if (!committee() && !has('VERIFIER') && has('LEAD')) tabs.push(['ids', 'Spectator IDs']);
   if (!gateOnly) tabs.push(['matches', 'Matches']);
-  if (committee()) tabs.push(['committee', 'Committee']);
+  if (committee()) tabs.push(['committee', 'Committee' + (S.invited ? ' (' + S.invited + ')' : '')]);
   if (committee()) tabs.push(['pin', 'PIN entry']);   // the committee can work the gate too, but lands on its own tabs first
   if (S.me.owner) tabs.push(['gate', 'Gate log']);   // the attendee list and gate log: the app owner only
   if (!S.tab || !tabs.some(function (t) { return t[0] === S.tab; })) S.tab = store('eu_tab') || tabs[0][0];
@@ -2938,6 +3044,61 @@ function standingsCard(st, sport) {
   return card;
 }
 
+function roleLabel(r) { return r === 'COMMITTEE' ? 'Committee' : r === 'LEAD' ? 'Complex lead' : r === 'VERIFIER' ? 'Gate verifier' : r; }
+
+// The copy-able WhatsApp invite for each person just added. It points at the Committee login, never the registration page.
+function showInvite(items) {
+  var link = PASS_BASE + '?p=staff';
+  modal(function (s, close) {
+    add(s, [el('h2', { text: items.length > 1 ? 'Invites ready' : 'Invite ready' }),
+      el('p', { class: 'hint', text: 'Copy each message and send it on WhatsApp. It tells them to use the Committee login, not the registration page.' }),
+      items.map(function (it) {
+        var box = el('textarea', { rows: 5, readOnly: true, style: 'width:100%', 'aria-label': 'Invite for ' + it.name }, String(it.invite || '').replace('{link}', link));
+        var copy = el('button', { type: 'button', class: 'sec small', onclick: function () {
+          var done = function () { copy.textContent = 'Copied ✓'; };
+          if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(box.value).then(done, function () { box.select(); try { document.execCommand('copy'); done(); } catch (e) {} });
+          else { box.select(); try { document.execCommand('copy'); done(); } catch (e) {} }
+        } }, 'Copy message');
+        return el('div', { class: 'invite-item', style: 'margin-bottom:12px' }, el('b', { text: it.name }), it.note ? el('div', { class: 'hint', text: it.note }) : null, box, copy);
+      }),
+      el('button', { class: 'full', onclick: close }, 'Close')]);
+  });
+}
+
+// "Invited, profile not done": a count badge for the owner and the committee; tap it to see who, so they can be nudged or a wrong number fixed.
+function invitedCard(us, reload) {
+  var pending = us.users.filter(function (u) { return u.status && u.status !== 'done' && u.active; });
+  var open = false;
+  var card = el('div', { class: 'card invited-card' });
+  function draw() {
+    clear(card);
+    add(card, el('button', { type: 'button', class: 'sec full invited-badge', 'aria-expanded': String(open), onclick: function () { open = !open; draw(); } },
+      'Invited, profile not done ', el('span', { class: 'pill', text: String(pending.length) })));
+    if (!open) return;
+    if (!pending.length) { add(card, el('p', { class: 'hint', text: 'Everyone you added has finished their profile.' })); return; }
+    pending.forEach(function (u) {
+      var r = u.roles.filter(function (x) { return x.role === 'LEAD' || x.role === 'COMMITTEE'; })[0] || {};
+      var canFix = u.status === 'invited' && (S.me.owner || r.role !== 'COMMITTEE');
+      add(card, el('div', { class: 'item' }, el('div', { class: 'grow' },
+        el('div', { class: 'name', text: u.name }), el('div', { class: 'sub', text: u.mobile }),
+        el('div', { class: 'sub', text: roleLabel(r.role) + ' · ' + (r.complex ? complexName(r.complex) : 'Udita') }),
+        el('div', { class: 'sub', text: u.status === 'invited' ? 'Invited: PIN not set yet' : 'PIN set: profile not done' }),
+        canFix ? el('div', { class: 'actions' }, el('button', { class: 'sec small', onclick: function () { editInviteBox(u, reload); } }, 'Fix name or number')) : null)));
+    });
+  }
+  draw();
+  return card;
+}
+function editInviteBox(u, reload) {
+  modal(function (s, close) {
+    var n = el('input', { type: 'text', value: u.name }), m = mobileInput('e-mobile', u.mobile), out = el('div');
+    var save = el('button', { class: 'full' }, 'Save');
+    save.onclick = once(function () { clear(out); return busy(save, api('users.editInvite', { userId: u.userId, name: n.value, mobile: m.value })).then(function (r) { if (!r.ok) add(out, msg('bad', r.error)); else { close(); toast('Saved. Send them a new invite.'); reload(); } }); });
+    add(s, [el('h2', { text: 'Fix name or number' }), el('p', { class: 'hint', text: 'Only possible until they log in for the first time.' }), field('Name', n), field('Mobile', m), out, save,
+      el('button', { class: 'sec full', style: 'margin-top:8px', onclick: close }, 'Cancel')]);
+  });
+}
+
 // ---- committee tab
 function committeeTab(body) {
   add(body, el('div', { class: 'spin', text: 'Loading…' }));
@@ -2973,18 +3134,52 @@ function committeeTab(body) {
       el('p', { class: 'hint', text: 'Pending = registered but not yet approved by their complex lead.' })));
 
     // staff
-    // Three staff roles: complex lead (any number per complex), gate verifier, and organizing committee (added by the owner only).
-    var role = el('select', {}, opt('LEAD', 'Complex lead'), opt('VERIFIER', 'Gate verifier'), S.me.owner ? opt('COMMITTEE', 'Organizing committee') : null);
+    // Staff are added by mobile number: one person, or a pasted list. The role exists at once; a lead's or committee member's powers
+    // switch on when they finish "Complete your profile". Committee members are always Udita.
+    if (us.ok) {
+      S.invited = us.invited || 0;   // keep the tab's count in step with the list
+      var tb = document.querySelector('.tabs button.on'); if (tb && /^Committee/.test(tb.textContent)) tb.textContent = 'Committee' + (S.invited ? ' (' + S.invited + ')' : '');
+      add(body, invitedCard(us, reload));
+    }
+    var role = el('select', {}, opt('LEAD', 'Complex lead'), opt('VERIFIER', 'Gate verifier'), S.me.owner ? opt('COMMITTEE', 'Organizing committee (Udita)') : null);
     var cx = el('select', {}, S.complexes.map(function (c) { return opt(c.code, c.name); }));
-    var n = el('input', { type: 'text', placeholder: 'Name', autocomplete: 'off' }), m = el('input', { type: 'tel', inputmode: 'numeric', placeholder: 'Mobile' });
+    var n = el('input', { type: 'text', placeholder: 'Name', autocomplete: 'off' }), m = mobileInput('a-mobile');
     var cxF = field('Complex', cx);
     function vis() { cxF[0].hidden = cx.hidden = role.value !== 'LEAD'; }
     role.onchange = vis; vis();
     var out = el('div'); var addBtn = el('button', { class: 'full', style: 'margin-top:12px' }, 'Add');
-    addBtn.onclick = once(function () { clear(out); return busy(addBtn, api('users.add', { role: role.value, complex: cx.value, name: n.value, mobile: m.value })).then(function (r) { if (!r.ok) add(out, msg('bad', r.error)); else { showPin(r); reload(); } }); });
+    addBtn.onclick = once(function () { clear(out); return busy(addBtn, api('users.add', { role: role.value, complex: role.value === 'LEAD' ? cx.value : '', name: n.value, mobile: m.value })).then(function (r) { if (!r.ok) add(out, msg('bad', r.error)); else { showInvite([{ name: n.value, invite: r.invite, note: r.note }]); reload(); } }); });
+    var listBox = el('textarea', { rows: 5, placeholder: 'Asha Rao, 9876543210, Lead, Utsav\nRavi Kumar, 9123456780, Verifier\nMeera Das, 9000000000, Committee', 'aria-label': 'Pasted list of staff', style: 'width:100%' });
+    var listOut = el('div'), listBtn = el('button', { class: 'sec full', style: 'margin-top:8px' }, 'Preview');
+    listBtn.onclick = once(function () {
+      clear(listOut);
+      return busy(listBtn, api('users.addMany', { text: listBox.value, preview: true })).then(function (r) {
+        if (!r.ok) { add(listOut, msg('bad', r.error)); return; }
+        var good = r.rows.filter(function (x) { return x.ok; });
+        add(listOut, el('div', { style: 'overflow-x:auto' }, el('table', {}, el('thead', {}, el('tr', {}, ['Name', 'Mobile', 'Role', 'Complex', ''].map(function (h) { return el('th', { text: h }); }))),
+          el('tbody', {}, r.rows.map(function (x) {
+            return el('tr', { class: x.ok ? '' : 'bad' }, el('td', { text: x.name }), el('td', { text: x.mobile }), el('td', { text: roleLabel(x.role) }), el('td', { text: x.complexName || (x.role === 'COMMITTEE' ? 'Udita' : '–') }),
+              el('td', { text: x.ok ? 'OK' : x.error }));
+          })))));
+        if (!good.length) { add(listOut, msg('bad', 'Nothing can be added. Fix the lines above and preview again.')); return; }
+        if (good.length < r.rows.length) add(listOut, msg('warn', (r.rows.length - good.length) + ' line(s) will be skipped.'));
+        var go = el('button', { class: 'full', style: 'margin-top:8px' }, 'Add ' + good.length + (good.length === 1 ? ' person' : ' people'));
+        go.onclick = once(function () {
+          return busy(go, api('users.addMany', { text: listBox.value })).then(function (r2) {
+            if (!r2.ok) { add(listOut, msg('bad', r2.error)); return; }
+            showInvite(r2.rows.filter(function (x) { return x.ok; }).map(function (x) { return { name: x.name, invite: x.invite }; }));
+            reload();
+          });
+        });
+        add(listOut, go);
+      });
+    });
     add(body, el('div', { class: 'card' }, el('h2', { text: 'Add staff' }), field('Role', role), cxF,
       field('Name', n), field('Mobile', m), out, addBtn,
-      el('p', { class: 'hint', style: 'margin-top:8px', text: 'A complex lead manages all of their complex\'s squads and lineups, but can\'t enter results (the committee does that). A complex can have as many leads as you like; adding one doesn\'t remove the others. A gate verifier is event staff who check IDs of players and spectators; they can\'t change squads or scores. A lead or verifier who also plays needs a committee member to approve their registration. Their first PIN is the last 6 digits of their mobile; they choose their own at first login.' + (S.me.owner ? '' : ' Only the app owner can add committee members.') })));
+      el('details', { style: 'margin-top:12px' }, el('summary', { text: 'Add several people: paste a list' }),
+        el('p', { class: 'hint', text: 'One person per line: Name, Mobile, Role, Complex. Role is Lead, Verifier or Committee; Complex is not needed for a verifier, and committee members are always Udita.' }),
+        listBox, listBtn, listOut),
+      el('p', { class: 'hint', style: 'margin-top:8px', text: 'The mobile number is the login. A complex lead or committee member must complete a short profile (selfie, and an ID unless they are from Udita) before their powers switch on; a gate verifier needs no profile or ID. A complex lead manages all of their complex\'s squads and lineups, but can\'t enter results. A lead or verifier who also plays needs a committee member to approve their registration.' + (S.me.owner ? '' : ' Only the app owner can add committee members.') })));
 
     if (us.ok) {
       var map = { COMMITTEE: 'Committee', LEAD: 'Complex lead', VERIFIER: 'Gate verifier' };
@@ -2992,7 +3187,7 @@ function committeeTab(body) {
       us.users.forEach(function (u) {
         var isCom = u.roles.some(function (r) { return r.role === 'COMMITTEE'; });
         var canManage = S.me.owner || !isCom;
-        add(list, el('div', { class: 'item' }, el('div', { class: 'grow' }, el('div', { class: 'name', text: u.name + (u.owner ? ' (owner)' : '') + (u.active ? '' : ' (disabled)') + (u.mustChange && u.active ? ' · PIN not set yet' : '') }),
+        add(list, el('div', { class: 'item' }, el('div', { class: 'grow' }, el('div', { class: 'name', text: u.name + (u.owner ? ' (owner)' : '') + (u.active ? '' : ' (disabled)') + (u.active && u.status === 'invited' ? ' · Invited, PIN not set' : u.active && u.status === 'pin_set' ? ' · PIN set, profile not done' : u.mustChange && u.active ? ' · PIN not set yet' : '') }),
           el('div', { class: 'sub', text: u.mobile }),
           el('div', { class: 'sub', text: u.roles.filter(function (r) { return map[r.role]; }).map(function (r) { return map[r.role] + (r.complex ? ' ' + complexName(r.complex) : ''); }).join(', ') || 'No role (no access beyond viewing matches)' }),
           el('div', { class: 'actions' },
