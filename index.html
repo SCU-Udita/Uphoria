@@ -184,6 +184,13 @@
   .scan-banner { padding:14px 12px; font-size:30px; font-weight:800; letter-spacing:.3px; }
   .scan-banner.ok { background:var(--good); color:#fff; }
   .scan-banner.wait { background:#eef2fb; color:#1f3a8a; }
+  .scan-banner.amber { background:#f5b301; color:#3d2a00; }
+  .scan-banner .sub { font-size:15px; font-weight:600; letter-spacing:0; margin-top:2px; }
+  .scan-check { margin-top:14px; text-align:left; background:var(--warn-bg); border:1px solid #e8b04a; color:var(--warn); border-radius:12px; padding:12px; font-size:16px; }
+  .scan-check b { display:block; margin-bottom:4px; }
+  .scan-entry.quiet { background:none; color:var(--muted); font-size:14px; font-weight:400; padding:4px 0 0; }
+  .pp.idno { border-color:#e8b04a; }
+  .pp .idtag { font-size:11px; font-weight:700; background:var(--warn-bg); color:var(--warn); border-radius:99px; padding:2px 7px; }
   .scan-body { padding:16px; }
   .scan-photo { width:min(62vw, 240px); aspect-ratio:3/4; object-fit:cover; border-radius:14px; background:#e9ecf1; display:block; margin:0 auto 12px; }
   .scan-name { font-size:32px; font-weight:800; line-height:1.15; overflow-wrap:anywhere; }
@@ -1691,7 +1698,7 @@ function entryRules() {
       'You must carry the same ID you uploaded. Until the committee marks it as verified, the guard will ask to see it.',
       'Udita residents upload no ID when registering. Your complex lead\'s approval is enough.',
       'Your face must match your selfie, so use a clear photo of your face. The guard compares the two.',
-      'Please use East Gate or South Gate only, both to come in and to leave.',
+      'Please use East Gate only, both to come in and to leave.',
       'You can\'t share your QR or PIN. It is tied to your photo and your name.']))
     .concat(sec('3. Spectators', [
       'You must register here with your name, mobile, complex, a selfie and an ID photo. Tick the consent box and accept the rules.',
@@ -2850,8 +2857,9 @@ function lineupEditor(f, side, reload) {
         var face = el('span', { class: 'face', text: (w[0][0] + (last ? last[0] : '')).toUpperCase() });
         if (p.hasPhoto) photoThumb(p.playerId, function (src) { clear(face); add(face, el('img', { src: src, alt: '' })); }, face);
         var tag = el('span', { class: 'tag' });
-        var b = el('button', { type: 'button', class: 'pp', disabled: !t.canEdit, onclick: function () { pick(p.playerId); b.dispatchEvent(new Event('change', { bubbles: true })); } },
-          face, el('span', { text: p.short }), tag);
+        var idtag = p.idVerified === false ? el('span', { class: 'idtag', text: 'ID not checked' }) : null;
+        var b = el('button', { type: 'button', class: 'pp' + (idtag ? ' idno' : ''), disabled: !t.canEdit, onclick: function () { pick(p.playerId); b.dispatchEvent(new Event('change', { bubbles: true })); } },
+          face, el('span', { text: p.short }), idtag, tag);
         pills[p.playerId] = { btn: b, face: face, tag: tag, p: p };
         byId[p.playerId] = p;
         add(wrap, b);
@@ -2917,6 +2925,17 @@ function lineupEditor(f, side, reload) {
         add(s, [prompt, wrap]);
         getSlots = function () { return { XI: Object.keys(picked) }; };
       }
+      // Amber note when anyone picked has not had their ID checked at the gate yet. Display only: saving is never blocked.
+      var idwarn = el('p', { class: 'msg warn', hidden: true });
+      add(s, idwarn);
+      var baseRefresh = refresh;
+      refresh = function () {
+        baseRefresh();
+        var sl = getSlots(), seen = {}, n = 0;
+        Object.keys(sl).forEach(function (k) { (sl[k] || []).forEach(function (id) { if (id && !seen[id]) { seen[id] = 1; if (byId[id] && byId[id].idVerified === false) n++; } }); });
+        idwarn.hidden = !n;
+        idwarn.textContent = n ? (n === 1 ? "1 player in this lineup hasn't had their ID checked. Ask the gate to verify them." : n + " players in this lineup haven't had their ID checked. Ask the gate to verify them.") : '';
+      };
       refresh();
       save.onclick = once(function () {
         clear(out);
@@ -3762,9 +3781,20 @@ function scanCard(r, again, reload) {
     el('div', { class: 'scan-body' }, r.name ? el('div', { class: 'scan-name', text: r.name }) : null,
       el('p', { text: 'This person has not been approved yet. Please ask them to check with their complex representative or the organising committee.' }), again));
   var err = el('div'), id;
+  // Gate staff (signed in on this phone) get an unmissable state in the banner; everyone else keeps the calm note.
+  var staffView = !!(r.canVerify || r.entry || r.entryError);
+  var needsId = !r.isGuest && !r.idVerified;
   if (r.isGuest) id = null;
   else if (r.idVerified) id = el('div', { class: 'scan-id ok', text: '✓ ID verified' + (r.verifiedBy ? ' by ' + r.verifiedBy : '') });
+  else if (staffView) id = el('div', { class: 'scan-check', role: 'alert' }, el('b', { text: 'Before you tap Verify' }),
+    el('div', { text: '1. Face matches the photo above' }), el('div', { text: '2. Name on the ID matches ' + r.name }),
+    el('div', { text: '3. ID shows the complex name: ' + r.complexName }));
   else id = el('div', { class: 'scan-id ask', text: 'Please show your ID to the security guard.' });
+  var banner = (staffView && needsId)
+    ? el('div', { class: 'scan-banner amber', role: 'alert' }, 'ID not checked', el('div', { class: 'sub', text: 'Approved ' + (r.type === 'spectator' ? 'spectator' : 'player') + '. Check their ID now.' }))
+    : (staffView && r.idVerified)
+      ? el('div', { class: 'scan-banner ok' }, '✓ ID verified', el('div', { class: 'sub', text: 'Approved ' + (r.type === 'spectator' ? 'spectator' : 'player') + (r.verifiedBy ? '. Checked by ' + r.verifiedBy + '.' : '.') }))
+      : el('div', { class: 'scan-banner ok', text: '✓ Approved' });
   var vb = null;
   if (r.canVerify && !r.idVerified && !r.isGuest && reload) {
     vb = el('button', { type: 'button', class: 'full', style: 'margin-top:12px' }, 'Mark ID verified');
@@ -3780,18 +3810,18 @@ function scanCard(r, again, reload) {
   if (e) {
     var by = e.by ? ' by ' + e.by : '', how = e.via === 'PIN' ? ' (PIN)' : '';
     entry = e.repeat ? el('div', { class: 'scan-entry dup', role: 'alert', text: '⚠ Already entered today at ' + time12(e.at) + by + how })
-                     : el('div', { class: 'scan-entry ok', text: '✓ Entry recorded at ' + time12(e.at) });
+                     : el('div', { class: 'scan-entry ' + (needsId ? 'quiet' : 'ok'), text: (needsId ? 'Entry recorded at ' : '✓ Entry recorded at ') + time12(e.at) });
   } else if (r.entryError) entry = msg('bad', r.entryError);
   var signedIn = !!(e || r.entryError || r.canVerify);
   return el('div', { class: 'card scan' },
-    el('div', { class: 'scan-banner ok', text: '✓ Approved' }),
+    banner,
     el('div', { class: 'scan-body' },
       r.photo ? el('img', { class: 'scan-photo', src: r.photo, alt: 'Photo of ' + r.name }) : (r.isGuest ? null : el('div', { class: 'scan-photo' })),
       el('div', { class: 'scan-name', text: r.name }),
       el('div', { class: 'scan-line', text: r.complexName + ' · ' + (r.isGuest ? 'Guest' : r.type === 'spectator' ? 'Spectator' : 'Player') }),
       r.isGuest ? el('div', { class: 'scan-line', style: 'font-weight:700', text: 'Guest of ' + r.guestOf }) : null,
       el('a', { class: 'scan-mobile', href: 'tel:' + r.mobile, text: r.mobile }),
-      entry, id, vb, err,
+      (staffView && needsId) ? [id, vb, err, entry] : [entry, id, vb, err],
       el('div', { class: 'scan-foot' }, 'Gate use only. The face above should match the person in front of you. ',
         !signedIn && EXEC ? el('span', {}, 'Entry is logged only when gate staff are signed in on this phone. ', el('a', { href: '?p=staff' }, 'Gate staff sign in')) : null)));
 }
