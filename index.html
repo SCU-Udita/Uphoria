@@ -169,6 +169,10 @@
   .tie-score .chip { justify-self:start; }
   .tie-score .chip:last-child { justify-self:end; text-align:right; }
   .tie-score .score { font-size:26px; white-space:nowrap; }
+  .nextpick { margin-bottom:8px; }
+  .nextpick small { display:block; font-weight:400; opacity:.9; margin-top:2px; }
+  .teamblock { border-top:1px solid var(--line); margin-top:8px; }
+  .teamblock summary { cursor:pointer; font-weight:700; padding:12px 0; }
   .scorecard summary { cursor:pointer; color:var(--brand-text); font-weight:600; font-size:14px; margin-top:8px; }
   .rub { display:grid; grid-template-columns:76px minmax(0,1fr) auto; gap:8px; font-size:14px; padding:8px 0; border-top:1px solid var(--line); }
   .rub .won { font-weight:700; }
@@ -1288,7 +1292,7 @@ var RC = 'eu_rc1:', PH = 'eu_ph1:', RC_SEQ = 0, RC_BUSY = 0, RC_GEN = 0, PHOTO_M
 // Copies that survive a save: team and sport lists, rules and who is logged in rarely change.
 // (They are still checked with the server each time their screen opens.)
 var RC_KEEP = { 'cfg2': 1, 'me': 1 };
-var READ_ACTIONS = { 'notices.get': 1, 'me': 1, 'squad.list': 1, 'photo.get': 1, 'id.get': 1, 'id.queue': 1, 'fixtures.list': 1, 'lineup.get': 1, 'users.list': 1, 'log.list': 1, 'settings.get': 1 };
+var READ_ACTIONS = { 'notices.get': 1, 'me': 1, 'squad.list': 1, 'photo.get': 1, 'id.get': 1, 'id.queue': 1, 'fixtures.list': 1, 'lineup.get': 1, 'users.list': 1, 'log.list': 1, 'settings.get': 1, 'awards.get': 1 };
 READ_ACTIONS['spec.list'] = 1; READ_ACTIONS['spec.photo.get'] = 1;
 function rcGet(k) { try { var v = store(RC + k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
 function rcPut(k, v) {
@@ -2332,25 +2336,27 @@ function squadsTab(body) {
   var codes = [];
   pairs.forEach(function (p) { if (codes.indexOf(p.complex) < 0) codes.push(p.complex); });
   var saved = (store('eu_pick_squad') || '').split('|');
+  var teams = codes.length > 1 ? ['ALL'].concat(codes) : codes;
   var team = chooser('sq-team', function () { fillSports(); });
   var sport = chooser('sq-sport', function () { show(); });
   function show() {
     var c = team.value, s = sport.value;
     store('eu_pick_squad', c + '|' + s);
     loadSquad(holder, c, s).then(function () {
-      prefetch(pairs.filter(function (p) { return p.complex === c && p.sport !== s; }).map(function (p) {
+      if (c !== 'ALL') prefetch(pairs.filter(function (p) { return p.complex === c && p.sport !== s; }).map(function (p) {
         return ['squad|' + c + '|' + p.sport, function () { return api('squad.list', { complex: c, sport: p.sport }); }];
       }));
     });
   }
   function fillSports() {
-    var mine = pairs.filter(function (p) { return p.complex === team.value; }).map(function (p) { return p.sport; });
+    var mine = [];
+    pairs.forEach(function (p) { if ((team.value === 'ALL' || p.complex === team.value) && mine.indexOf(p.sport) < 0) mine.push(p.sport); });
     var all = mine.concat(['ALL']);
     var pick = all.indexOf(sport.value || saved[1]) >= 0 ? (sport.value || saved[1]) : mine[0];
     sport.set(all.map(function (s) { return { value: s, label: s === 'ALL' ? 'All' : sportName(s) }; }), pick);
     show();
   }
-  team.set(codes.map(function (c) { return { value: c, label: complexName(c), team: c }; }), codes.indexOf(saved[0]) >= 0 ? saved[0] : codes[0]);
+  team.set(teams.map(function (c) { return c === 'ALL' ? { value: c, label: 'All teams' } : { value: c, label: complexName(c), team: c }; }), teams.indexOf(saved[0]) >= 0 ? saved[0] : codes[0]);
   add(body, el('div', { class: 'card' },
     codes.length > 1 ? [chooserLabel(team, 'Team'), team.node] : null,
     chooserLabel(sport, codes.length > 1 ? 'Sport' : complexName(codes[0]) + ': choose a sport'), sport.node));
@@ -2361,8 +2367,38 @@ function squadsTab(body) {
 function loadSquad(holder, complex, sport) {
   clear(holder).appendChild(el('div', { class: 'spin', text: 'Loading squad…' }));
   return cached(holder, 'squad|' + complex + '|' + sport, function () { return api('squad.list', { complex: complex, sport: sport }); }, function (r) {
-    drawSquad(holder, complex, sport, r);
+    if (complex === 'ALL') drawAllTeams(holder, sport, r); else drawSquad(holder, complex, sport, r);
   });
+}
+
+// "All teams": one collapsible block per team. Which blocks are open is remembered while the screen stays up.
+function drawAllTeams(holder, sport, r) {
+  clear(holder);
+  if (!r.ok) { add(holder, msg('bad', r.error)); return; }
+  var open = holder._teams = holder._teams || {};
+  var teams = r.teams.filter(function (t) { return t.entered; });
+  var total = teams.reduce(function (n, t) { return n + t.players.length; }, 0);
+  var blocks = teams.map(function (t) {
+    var d = el('details', { class: 'teamblock' },
+      el('summary', {}, el('span', { class: 'dot', style: teamStyle(t.code), 'aria-hidden': 'true' }), t.name,
+        el('span', { class: 'muted', text: ' (' + t.players.length + (t.cap ? ' of ' + t.cap : '') + ')' })),
+      t.players.length ? t.players.map(function (p, i) {
+        return el('div', { class: 'item' }, el('div', { class: 'grow' }, el('div', { class: 'name', text: (i + 1) + '. ' + p.name }),
+          el('div', { class: 'sub', text: p.playerId + ' · ' + p.mobile + (sport === 'ALL' ? ' · ' + p.sports.join(', ') : '') }),
+          p.canJoin && p.canJoin.length ? el('div', { class: 'actions' }, addSportButton(p, function () { loadSquad(holder, 'ALL', sport); })) : null),
+          el('span', { class: 'badge ' + (p.status === 'Approved' ? 'good' : 'warn'), text: p.status }));
+      }) : el('p', { class: 'muted', text: 'No one has registered yet.' }));
+    d.open = !!open[t.code];
+    d.addEventListener('toggle', function () { open[t.code] = d.open; });
+    return d;
+  });
+  function setAll(v) { blocks.forEach(function (d, i) { d.open = v; open[teams[i].code] = v; }); }
+  add(holder, el('div', { class: 'card' },
+    el('h2', { text: 'All teams' + (sport === 'ALL' ? '' : ', ' + sportName(sport)) + ' (' + total + ')' }),
+    el('p', { class: 'hint', text: 'Tap a team to see its names. To approve or edit, pick that team above.' }),
+    el('div', { class: 'row' }, el('button', { class: 'sec small', onclick: function () { setAll(true); } }, 'Open all'),
+      el('button', { class: 'sec small', onclick: function () { setAll(false); } }, 'Close all')),
+    blocks));
 }
 
 // After a change: the screen is updated from what it already holds (patch), then the server's list is fetched
@@ -2377,13 +2413,31 @@ function squadChanged(holder, complex, sport, r, patch) {
   });
 }
 
+// "+ Add sport" next to a name: one tap on a sport puts that player into it.
+function addSportButton(p, reload) {
+  if (!p.canJoin || !p.canJoin.length) return null;
+  return el('button', { class: 'sec small', 'aria-label': 'Add ' + p.name + ' to another sport', onclick: function () {
+    modal(function (s, close) {
+      var out = el('div');
+      add(s, [el('h2', { text: 'Add ' + p.name + ' to' }), p.canJoin.map(function (j) {
+        return el('button', { class: 'full', style: 'margin-bottom:8px', disabled: j.full, onclick: once(function (b) {
+          return busy(b, api('squad.addSport', { playerId: p.playerId, sport: j.sport })).then(function (x) {
+            if (!x.ok) return add(clear(out), msg('bad', x.error));
+            close(); toast(p.name + ' added to ' + j.name); reload();
+          });
+        }) }, j.name + (j.full ? ' (squad full)' : ''));
+      }), out, el('button', { class: 'sec full', onclick: close }, 'Cancel')]);
+    });
+  } }, '+ Add sport');
+}
+
 function drawSquad(holder, complex, sport, r) {
   clear(holder);
   if (!r.ok) { add(holder, msg('bad', r.error)); return; }
   var reload = function (patch) { squadChanged(holder, complex, sport, r, typeof patch === 'function' ? patch : null); };
   if (r.all) {   // the "All" pill: every player of the complex. Tap a name for what you can do with that player.
     var list = el('div', { class: 'card' }, el('h2', { text: complexName(complex) + ': all players (' + r.players.length + ')' }),
-      r.players.length ? el('p', { class: 'hint', text: 'Tap a name for options.' }) : el('p', { class: 'muted', text: 'No one has registered yet.' }));
+      r.players.length ? el('p', { class: 'hint', text: 'Tap a name for options, or + Add sport to put them in another sport.' }) : el('p', { class: 'muted', text: 'No one has registered yet.' }));
     r.players.forEach(function (p) {
       var open = holder._open === p.playerId;
       var acts = null;
@@ -2396,7 +2450,6 @@ function drawSquad(holder, complex, sport, r) {
         if (p.hasPhoto) add(acts, el('button', { class: 'sec small', onclick: function () { showPhoto(p); } }, 'Photo'));
         if (r.committee) add(acts, el('button', { class: 'sec small', onclick: function () { idCheck(p, reload); } }, 'ID check'));
         p.entries.forEach(function (en) {
-          if (en.frozen && !r.committee) return;
           add(acts, el('button', { class: 'danger small', onclick: once(function (b) {
             return confirmBox('Remove ' + p.name + '?', 'They will be taken out of ' + complexName(complex) + ' ' + en.name + '. This frees a slot.', 'Remove', true).then(function (y) {
               if (!y) return;
@@ -2414,13 +2467,14 @@ function drawSquad(holder, complex, sport, r) {
       var verify = p.verify || 'Pending';
       add(list, el('div', { class: 'item tap', role: 'button', tabindex: '0', 'aria-expanded': String(open),
         onclick: function (e) { if (e.target.closest && e.target.closest('.actions')) return; holder._open = open ? '' : p.playerId; drawSquad(holder, complex, sport, r); },
-        onkeydown: function (e) { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); holder._open = open ? '' : p.playerId; drawSquad(holder, complex, sport, r); } } },
+        onkeydown: function (e) { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); holder._open = open ? '' : p.playerId; drawSquad(holder, complex, sport, r); } } },
         el('div', { class: 'grow' }, el('div', { class: 'name', text: p.name }),
           el('div', { class: 'sub', text: p.playerId + ' · ' + p.sports.join(', ') }),
           open ? el('div', { class: 'sub', text: p.mobile + ' · ' + (p.gender === 'F' ? 'F' : 'M') + (p.createdBy && p.createdBy !== 'self' ? ' · added by ' + p.createdBy : '') }) : null,
           open ? el('div', {}, el('span', { class: 'badge ' + verifyClass(verify), text: 'ID: ' + verify }), ' ') : null,
           open ? el('div', { class: 'sub', text: idState(p) }) : null,
-          acts),
+          acts,
+          p.canJoin && p.canJoin.length ? el('div', { class: 'actions' }, addSportButton(p, reload)) : null),
         el('span', { class: 'badge ' + (p.status === 'Approved' ? 'good' : 'warn'), text: p.status })));
     });
     add(holder, list);
@@ -2429,8 +2483,7 @@ function drawSquad(holder, complex, sport, r) {
   var approved = r.players.filter(function (p) { return p.status === 'Approved'; }).length;
   var card = el('div', { class: 'card' },
     el('div', { class: 'row' }, el('h2', { text: r.players.length + ' of ' + r.cap + ' registered' }),
-      el('div', { style: 'text-align:right' }, el('span', { class: 'badge ' + (approved === r.players.length ? 'good' : 'warn'), text: approved + ' approved' }))),
-    r.frozen ? msg('warn', 'Frozen: ' + r.frozen + (r.committee ? ' You can still edit as committee.' : '')) : null);
+      el('div', { style: 'text-align:right' }, el('span', { class: 'badge ' + (approved === r.players.length ? 'good' : 'warn'), text: approved + ' approved' }))));
   if (!r.players.length) add(card, el('p', { class: 'muted', text: 'No one has registered yet. Share the registration link with your players.' }));
   // One tap for everyone still waiting (not yourself: nobody approves their own registration).
   var waiting = r.players.filter(function (p) { return p.status !== 'Approved' && !(r.me && r.me.mobile && r.me.mobile === p.mobile); });
@@ -2467,6 +2520,8 @@ function drawSquad(holder, complex, sport, r) {
       }) }, 'Remove'));
     }
     if (r.committee) add(acts, el('button', { class: 'sec small', onclick: function () { idCheck(p, reload); } }, 'ID check'));
+    var more = addSportButton(p, reload);
+    if (more) add(acts, more);
     var verify = p.verify || 'Pending';
     var isMe = r.me && r.me.playerId && r.me.playerId === p.playerId;
     add(card, el('div', { class: 'item' }, thumb,
@@ -2478,6 +2533,11 @@ function drawSquad(holder, complex, sport, r) {
         acts)));
   });
   add(holder, card);
+  // The one thing to do after approving: choose who plays next.
+  var nx = r.next;
+  if (nx && approved) add(holder, el('button', { class: 'full nextpick', onclick: function () { lineupEditor(nx, nx.side, reload); } },
+    (nx.picked ? 'Change players for the next match ✓' : 'Pick players for the next match'),
+    el('small', { text: 'vs ' + (nx.side === 'A' ? nx.teamBName : nx.teamAName) + (nx.day ? ' · ' + nx.day : '') + (nx.time ? ' ' + nx.time : '') })));
   // A complex lead who also plays: one tap to join the squad, using their own login's name and mobile.
   var me = r.me;
   if (r.canEdit && me && !me.inSquad) {
@@ -2490,16 +2550,7 @@ function drawSquad(holder, complex, sport, r) {
       });
     }) }, 'Add me as a player'));
   }
-  if (r.canEdit) {
-    add(holder, el('div', { class: 'row' },
-      r.players.length < r.cap ? el('button', { class: 'sec', onclick: function () { addPlayer(complex, sport, reload); } }, '+ Add player') : null,
-      !r.frozen ? el('button', { onclick: once(function (b) {
-        return confirmBox('Freeze this squad?', 'After freezing, you can\'t add, edit or remove players. Only the organizing committee can. Squads also freeze on their own when your first match starts.', 'Freeze', true).then(function (y) {
-          if (y) return busy(b, api('squad.freeze', { complex: complex, sport: sport })).then(done(function () { reload(function () { r.frozen = 'Frozen by you.'; r.canEdit = r.committee; }); }));
-        });
-      }) }, 'Freeze squad') : null));
-  }
-  if (r.frozen && r.committee) add(holder, el('button', { class: 'sec full', style: 'margin-top:8px', onclick: once(function (b) { return busy(b, api('squad.unfreeze', { complex: complex, sport: sport })).then(done(function () { reload(); })); }) }, 'Unfreeze (committee)'));
+  if (r.canEdit && r.players.length < r.cap) add(holder, el('button', { class: 'sec full', onclick: function () { addPlayer(complex, sport, reload); } }, '+ Add player'));
   // Removed by mistake? One tap brings them back.
   if (r.canEdit && r.removed && r.removed.length) {
     var rem = el('div', { class: 'card', style: 'margin-top:12px' }, el('h2', { text: 'Removed from this squad (' + r.removed.length + ')' }));
@@ -2822,7 +2873,15 @@ function drawMatches(holder, sport, getFilter, r) {
     var acts = el('div', { class: 'actions' });
     if (f.canLineupA) add(acts, el('button', { class: 'sec small', onclick: function () { lineupEditor(f, 'A', reload); } }, 'Lineup ' + f.teamAName + (f.lineupA ? ' ✓' : '')));
     if (f.canLineupB) add(acts, el('button', { class: 'sec small', onclick: function () { lineupEditor(f, 'B', reload); } }, 'Lineup ' + f.teamBName + (f.lineupB ? ' ✓' : '')));
-    if (f.canScore && (!f.final || r.committee) && f.status !== 'Done') add(acts, el('button', { class: 'small', onclick: function () { scoreEditor(f, reload); } }, f.status === 'Live' ? 'Continue result' : 'Enter result'));
+    if (f.canScore && (!f.final || r.committee) && f.status !== 'Done') add(acts, el('button', { class: 'small', onclick: function () {
+      if (f.status === 'Live') return scoreEditor(f, reload);
+      confirmBox('Start this match?', f.teamAName + ' vs ' + f.teamBName + ' (' + f.matchId + ') will show as "In progress" and its lineups lock.', 'Start match').then(function (y) { if (y) scoreEditor(f, reload); });
+    } }, f.status === 'Live' ? 'Continue result' : 'Enter result'));
+    if (r.committee && f.status === 'Live') add(acts, el('button', { class: 'danger small', onclick: once(function (b) {
+      return confirmBox('Undo start of ' + f.matchId + '?', 'It goes back to not started and the lineups unlock.' + (f.summary ? ' The score saved so far will be removed: ' + f.summary : ''), 'Undo start', true).then(function (y) {
+        if (y) return busy(b, api('match.unstart', { matchId: f.matchId })).then(done(reload));
+      });
+    }) }, 'Undo start'));
     if (r.committee && f.final) add(acts, el('button', { class: 'danger small', onclick: function () { reopen(f, reload); } }, 'Reopen result'));
     if (r.committee) add(acts, el('button', { class: 'sec small', onclick: function () { editFixture(f, reload); } }, 'Edit'));
     var when = detailLine(f);
@@ -2833,7 +2892,8 @@ function drawMatches(holder, sport, getFilter, r) {
       callLine(f), f.summary ? el('div', { text: f.summary }) : null, acts));
   });
   add(holder, card);
-  if (r.standings) add(holder, standingsCard(r.standings, sport));
+  if (r.committee && sport !== 'ALL') add(holder, el('div', { class: 'card' }, el('h2', { text: 'Awards' }), el('p', { class: 'hint', text: 'Individual awards (cricket awards, or a Table Tennis / Tennis MVP decision).' }), el('button', { class: 'sec', onclick: function () { awardsEditor(sport, function () { loadMatches(holder, sport, getFilter); }); } }, 'Enter awards')));
+  if (r.standings) add(holder, standingsCard(r.standings, sport, r.points));
 }
 
 function lineupEditor(f, side, reload) {
@@ -3058,7 +3118,7 @@ function editFixture(f, reload) {
   });
 }
 
-function standingsCard(st, sport) {
+function standingsCard(st, sport, pts) {
   var card = el('div', { class: 'card' }, el('h2', { text: sportName(sport) + ' standings' }));
   var cricket = sport === 'CRM' || sport === 'CRW';
   Object.keys(st || {}).forEach(function (g) {
@@ -3070,8 +3130,69 @@ function standingsCard(st, sport) {
           cricket ? el('td', { class: 'n', text: (Number(t.nrr) || 0).toFixed(2) }) : [el('td', { class: 'n', text: t.rf || 0 }), el('td', { class: 'n', text: t.ra || 0 })], el('td', { class: 'n', text: t.pts }));
       }))));
   });
-  if (!cricket) add(card, el('p', { class: 'hint', text: 'RF / RA = rubbers (matches) won and lost.' }));
+  if (!cricket) add(card, el('p', { class: 'hint', text: 'RF / RA = rubbers (matches) won and lost. Pts: ' + (sport === 'TT' || sport === 'TEN' ? '1 for each rubber won, plus 3 for winning the tie.' : '5 for each game won.') }));
+  if (pts) pointsBlock(card, pts);
   return card;
+}
+
+// Under a sport's standings: the individual awards, then the tournament points (league + finish + awards) for each complex.
+function pointsBlock(card, a) {
+  add(card, el('h3', { text: 'Awards' }));
+  add(card, el('table', {}, el('tbody', {}, a.awards.map(function (w) {
+    var who;
+    if (w.tied && w.tied.length) who = 'Tied: ' + w.tied.map(function (t) { return t.name + ' (' + t.complexName + ')'; }).join(', ') + '. Committee to decide.';
+    else if (w.name) who = w.name + ' (' + w.complexName + ')' + (w.provisional ? ', leading' : '');
+    else who = 'Not yet awarded';
+    return el('tr', {}, el('td', { text: w.label }), el('td', { class: w.name || (w.tied && w.tied.length) ? '' : 'muted', text: who }), el('td', { class: 'n', text: '+' + w.pts }));
+  }))));
+  if (a.sport === 'TT' || a.sport === 'TEN') add(card, el('p', { class: 'hint', text: 'MVP is the player with the most rubber wins, then the most game points scored. Counted once the final is done.' }));
+  if (!a.tally.length) return;
+  add(card, el('h3', { text: 'Tournament points' }));
+  add(card, el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Team' }), el('th', { class: 'n', text: 'League' }), el('th', { class: 'n', text: 'Finish' }), el('th', { class: 'n', text: 'Awards' }), el('th', { class: 'n', text: 'Total' }))),
+    el('tbody', {}, a.tally.map(function (t) {
+      return el('tr', {}, el('td', {}, el('span', { class: 'dot', style: teamStyle(t.team), 'aria-hidden': 'true' }), t.name, t.place ? el('div', { class: 'hint', text: t.place }) : null),
+        el('td', { class: 'n', text: t.league }), el('td', { class: 'n', text: t.finish }), el('td', { class: 'n', text: t.awards }), el('td', { class: 'n', text: t.total }));
+    }))));
+}
+
+// All sports added up, one line per complex.
+function overallCard(overall, sports) {
+  var card = el('div', { class: 'card' }, el('h2', { text: 'Overall tournament points' }));
+  var codes = sports.map(function (s) { return s.code; });
+  add(card, el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Complex' }), codes.map(function (c) { return el('th', { class: 'n', text: c }); }), el('th', { class: 'n', text: 'Total' }))),
+    el('tbody', {}, overall.map(function (t, i) {
+      return el('tr', { class: i === 0 && t.total ? 'lead' : '' }, el('td', {}, el('span', { class: 'dot', style: teamStyle(t.team), 'aria-hidden': 'true' }), t.name),
+        codes.map(function (c) { return el('td', { class: 'n', text: t.bySport[c] === undefined ? '–' : t.bySport[c] }); }), el('td', { class: 'n', text: t.total }));
+    }))));
+  add(card, el('p', { class: 'hint', text: sports.map(function (s) { return s.code + ' = ' + s.name; }).join(', ') + '.' }));
+  return card;
+}
+
+// Committee: pick the winner of each individual award from the sport's squads (clear to remove).
+function awardsEditor(sport, reload) {
+  modal(function (s, close) {
+    add(s, el('div', { class: 'spin', text: 'Loading…' }));
+    api('awards.get', { sport: sport }).then(function (r) {
+      if (!document.body.contains(s)) return;
+      clear(s);
+      if (!r.ok) { add(s, [msg('bad', r.error), el('button', { class: 'full', onclick: close }, 'Close')]); return; }
+      var out = el('div'), save = el('button', {}, 'Save');
+      var sels = r.awards.map(function (w) {
+        var sel = el('select', {}, opt('', w.manual ? '— remove award —' : (w.name ? 'Automatic: ' + w.name + ' (' + w.complexName + ')' : '— not awarded —'), !w.manual),
+          r.players.map(function (p) { return opt(p.playerId, p.name + ' (' + p.complexName + ')', w.manual && w.playerId === p.playerId); }));
+        return { key: w.key, label: w.label, pts: w.pts, manual: w.manual, sel: sel };
+      });
+      save.onclick = once(function () {
+        var jobs = sels.filter(function (x) { return x.sel.value || x.manual; });
+        return busy(save, jobs.reduce(function (p, x) {
+          return p.then(function (last) { return last && !last.ok ? last : api('award.set', { sport: sport, award: x.key, playerId: x.sel.value }); });
+        }, Promise.resolve(null))).then(function (res) { if (res && !res.ok) add(clear(out), msg('bad', res.error)); else { close(); reload(); } });
+      });
+      add(s, [el('h2', { text: sportName(sport) + ' awards' }), el('p', { class: 'hint', text: 'Pick the winner of each award. Each is worth its points to the winner\'s complex.' }),
+        sels.map(function (x) { return field(x.label + ' (+' + x.pts + ')', x.sel); }), out,
+        el('div', { class: 'row', style: 'margin-top:12px' }, el('button', { class: 'sec', onclick: close }, 'Cancel'), save)]);
+    });
+  });
 }
 
 function roleLabel(r) { return r === 'COMMITTEE' ? 'Committee' : r === 'LEAD' ? 'Complex lead' : r === 'VERIFIER' ? 'Gate verifier' : r; }
@@ -3146,13 +3267,7 @@ function committeeTab(body) {
     add(body, idQueueCard());
     add(body, el('div', { class: 'card' }, el('h2', { text: 'Event controls' }),
       el('div', { class: 'item' }, el('div', { class: 'grow' }, el('div', { class: 'name', text: 'Registration' }), el('div', { class: 'sub', text: st.regOpen ? 'Open to players' : 'Closed' })),
-        el('button', { class: 'sec small', onclick: once(function (b) { return busy(b, api('settings.set', { key: 'REG_OPEN', value: !st.regOpen })).then(done(reload)); }) }, st.regOpen ? 'Close' : 'Open')),
-      el('div', { class: 'item' }, el('div', { class: 'grow' }, el('div', { class: 'name', text: 'Event started' }), el('div', { class: 'sub', text: st.eventStarted ? 'Yes: all squads frozen' : 'No' })),
-        el('button', { class: st.eventStarted ? 'sec small' : 'danger small', onclick: once(function (b) {
-          var on = !st.eventStarted;
-          return (on ? confirmBox('Start the event?', 'This freezes every squad and closes registration. Only the committee can change squads after this.', 'Start event', true) : Promise.resolve(true))
-            .then(function (y) { if (y) return busy(b, api('settings.set', { key: 'EVENT_STARTED', value: on })).then(done(reload)); });
-        }) }, st.eventStarted ? 'Undo' : 'Start event'))));
+        el('button', { class: 'sec small', onclick: once(function (b) { return busy(b, api('settings.set', { key: 'REG_OPEN', value: !st.regOpen })).then(done(reload)); }) }, st.regOpen ? 'Close' : 'Open'))));
 
     var tbl = el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Complex' }), S.sports.map(function (s) { return el('th', { class: 'n', text: s.code }); }), el('th', { class: 'n', text: 'Pending' }))),
       el('tbody', {}, S.complexes.map(function (c) {
@@ -3254,9 +3369,17 @@ function committeeTab(body) {
       return busy(b, api('log.list')).then(function (r) {
         if (!r.ok) return toast(r.error, true);
         b.remove();
-        r.log.forEach(function (l) { add(logCard, el('div', { class: 'item' }, el('div', { class: 'grow' }, el('div', { class: 'name', text: l.action + ' · ' + l.user }), el('div', { class: 'sub', text: l.time }), el('div', { class: 'sub', style: 'word-break:break-word', text: l.details })))); });
+        // Up to 5000 entries come back, but only 100 are drawn at a time so older phones stay quick.
+        var shown = 0, more = null;
+        function drawMore() {
+          if (more) more.remove();
+          r.log.slice(shown, shown + 100).forEach(function (l) { add(logCard, el('div', { class: 'item' }, el('div', { class: 'grow' }, el('div', { class: 'name', text: l.action + ' · ' + l.user }), el('div', { class: 'sub', text: l.time }), el('div', { class: 'sub', style: 'word-break:break-word', text: l.details })))); });
+          shown = Math.min(shown + 100, r.log.length);
+          if (shown < r.log.length) { more = el('button', { class: 'sec full', onclick: drawMore }, 'Show 100 more (' + shown + ' of ' + r.log.length + ' shown)'); add(logCard, more); }
+        }
+        drawMore();
       });
-    }) }, 'Show last 500 changes'));
+    }) }, 'Show recent changes (up to 5000)'));
     add(body, logCard);
   });
 }
@@ -3331,8 +3454,9 @@ function showResults(r, t, saved) {
     section('Up next', next, cur === 'ALL' && pending.length > next.length ? 'Pick a sport to see all its fixtures.' : '');
     section('Results', cur === 'ALL' ? done.slice(0, 6) : done, cur === 'ALL' && done.length > 6 ? 'Pick a sport to see all its results.' : '');
     if (!my) (cur === 'ALL' ? r.sports.map(function (s) { return s.code; }) : [cur]).forEach(function (s) {
-      if (Object.keys(r.standings[s] || {}).length) add(body, standingsCard(r.standings[s], s));
+      if (Object.keys(r.standings[s] || {}).length) add(body, standingsCard(r.standings[s], s, r.points && r.points[s]));
     });
+    if (!my && cur === 'ALL' && r.overall && r.overall.some(function (t) { return t.total; })) add(body, overallCard(r.overall, r.sports));
     if (!list.length) add(body, el('div', { class: 'card' }, el('p', { class: 'muted', text: my ? 'No matches here.' : 'No fixtures yet.' })));
   }
   S.meCard = S.meCard || playerCard();   // kept across the 30-second refresh, so typing isn't lost
