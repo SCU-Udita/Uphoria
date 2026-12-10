@@ -2376,40 +2376,62 @@ function drawAllTeams(holder, sport, r) {
   clear(holder);
   if (!r.ok) { add(holder, msg('bad', r.error)); return; }
   var open = holder._teams = holder._teams || {};
+  var pick = holder._filter || 'all';
   var teams = r.teams.filter(function (t) { return t.entered; });
-  var total = teams.reduce(function (n, t) { return n + t.players.length; }, 0);
-  var blocks = teams.map(function (t) {
+  var KEEP = { all: function () { return true; }, pending: function (p) { return p.status !== 'Approved'; },
+               approved: function (p) { return p.status === 'Approved'; }, lead: function (p) { return !!p.lead; } };
+  // A lead who isn't playing (or not in this sport) is still listed under the Complex lead filter.
+  function otherLeads(t) {
+    return pick !== 'lead' ? [] : (t.leads || []).filter(function (l) { return !t.players.some(function (p) { return p.mobile === l.mobile; }); });
+  }
+  function count(k) { return teams.reduce(function (n, t) { return n + t.players.filter(KEEP[k]).length; }, 0); }
+  var total = count('all');
+  var shown = teams.filter(function (t) { return pick === 'all' || t.players.some(KEEP[pick]) || otherLeads(t).length; });
+  var blocks = shown.map(function (t) {
+    var players = t.players.filter(KEEP[pick]), extra = otherLeads(t);
     var d = el('details', { class: 'teamblock' },
       el('summary', {}, el('span', { class: 'dot', style: teamStyle(t.code), 'aria-hidden': 'true' }), t.name,
-        el('span', { class: 'muted', text: ' (' + t.players.length + (t.cap ? ' of ' + t.cap : '') + ')' })),
-      t.players.length ? t.players.map(function (p, i) {
-        return el('div', { class: 'item' }, el('div', { class: 'grow' }, el('div', { class: 'name', text: (i + 1) + '. ' + p.name }),
-          el('div', { class: 'sub', text: p.playerId + ' · ' + p.mobile + (sport === 'ALL' ? ' · ' + p.sports.join(', ') : '') }),
-          p.canJoin && p.canJoin.length ? el('div', { class: 'actions' }, addSportButton(p, function () { loadSquad(holder, 'ALL', sport); })) : null),
-          el('span', { class: 'badge ' + (p.status === 'Approved' ? 'good' : 'warn'), text: p.status }));
-      }) : el('p', { class: 'muted', text: 'No one has registered yet.' }));
-    d.open = !!open[t.code];
+        el('span', { class: 'muted', text: ' (' + (pick === 'all' ? players.length + (t.cap ? ' of ' + t.cap : '') : players.length + extra.length) + ')' })),
+      players.map(function (p, i) {
+        return playerRow(holder, p, { complex: t.code, committee: r.committee, title: (i + 1) + '. ' + p.name,
+          sub: p.playerId + ' · ' + p.mobile + (sport === 'ALL' ? ' · ' + p.sports.join(', ') : ''),
+          reload: function (patch) { squadChanged(holder, 'ALL', sport, r, typeof patch === 'function' ? patch : null); },
+          redraw: function () { drawAllTeams(holder, sport, r); },
+          gone: function () { t.players = t.players.filter(function (q) { return q !== p; }); } });
+      }),
+      extra.map(function (l) {
+        return el('div', { class: 'item' }, el('div', { class: 'grow' }, el('div', { class: 'name', text: l.name + ' (C)' }),
+          el('div', { class: 'sub', text: l.mobile + ' · not playing' + (sport === 'ALL' ? '' : ' ' + sportName(sport)) })));
+      }),
+      players.length || extra.length ? null : el('p', { class: 'muted', text: 'No one has registered yet.' }));
+    // A filter opens the matching teams; with "Everyone" they stay as you left them.
+    d.open = pick === 'all' ? !!open[t.code] : open[t.code] !== false;
     d.addEventListener('toggle', function () { open[t.code] = d.open; });
     return d;
   });
-  function setAll(v) { blocks.forEach(function (d, i) { d.open = v; open[teams[i].code] = v; }); }
+  function setAll(v) { blocks.forEach(function (d, i) { d.open = v; open[shown[i].code] = v; }); }
+  var filter = chooser('sq-filter', function (v) { holder._filter = v; holder._teams = {}; drawAllTeams(holder, sport, r); });
+  filter.set([{ value: 'all', label: 'Everyone (' + total + ')' }, { value: 'pending', label: 'Pending (' + count('pending') + ')' },
+    { value: 'approved', label: 'Approved (' + count('approved') + ')' }, { value: 'lead', label: 'Complex lead' }], pick);
   add(holder, el('div', { class: 'card' },
     el('h2', { text: 'All teams' + (sport === 'ALL' ? '' : ', ' + sportName(sport)) + ' (' + total + ')' }),
-    el('p', { class: 'hint', text: 'Tap a team to see its names. To approve or edit, pick that team above.' }),
-    el('div', { class: 'row' }, el('button', { class: 'sec small', onclick: function () { setAll(true); } }, 'Open all'),
+    el('p', { class: 'hint', text: 'Tap a team to see its names. Tap a name to edit, check ID or remove. (C) = complex lead.' }),
+    chooserLabel(filter, 'Show'), filter.node,
+    el('div', { class: 'row', style: 'margin-top:12px' }, el('button', { class: 'sec small', onclick: function () { setAll(true); } }, 'Open all'),
       el('button', { class: 'sec small', onclick: function () { setAll(false); } }, 'Close all')),
-    blocks));
+    blocks.length ? blocks : el('p', { class: 'muted', text: 'No one here.' })));
 }
 
 // After a change: the screen is updated from what it already holds (patch), then the server's list is fetched
 // quietly and drawn only if it differs. No "Loading…" screen, so removing several people in a row stays smooth.
 function squadChanged(holder, complex, sport, r, patch) {
   var g = holder._q = (holder._q || 0) + 1, tok = holder._rc;
-  if (patch) { patch(r); drawSquad(holder, complex, sport, r); }
+  var draw = complex === 'ALL' ? function (x) { drawAllTeams(holder, sport, x); } : function (x) { drawSquad(holder, complex, sport, x); };
+  if (patch) { patch(r); draw(r); }
   api('squad.list', { complex: complex, sport: sport }).then(function (n) {
     if (holder._q !== g || holder._rc !== tok || !n.ok) return;   // the user made another change or left this screen
     rcPut('squad|' + complex + '|' + sport, n);
-    if (JSON.stringify(n) !== JSON.stringify(r)) drawSquad(holder, complex, sport, n);
+    if (JSON.stringify(n) !== JSON.stringify(r)) draw(n);
   });
 }
 
@@ -2431,51 +2453,60 @@ function addSportButton(p, reload) {
   } }, '+ Add sport');
 }
 
+// A name in either "All" list. Approve and + Add sport show straight away; tap the name for the rest.
+// o: { complex, committee, title, sub, reload, redraw, gone (drops the player from the list held on screen) }
+function playerRow(holder, p, o) {
+  var open = holder._open === p.playerId;
+  var acts = el('div', { class: 'actions' });
+  if (p.canEdit && p.status !== 'Approved') add(acts, el('button', { class: 'small', onclick: once(function (b) {
+    return busy(b, api('squad.approve', { playerId: p.playerId })).then(done(function () { o.reload(function () { p.status = 'Approved'; }); }));
+  }) }, 'Approve'));
+  if (open) {
+    if (p.canEdit) add(acts, el('button', { class: 'sec small', onclick: function () { editPlayer(p, o.reload); } }, 'Edit'));
+    if (p.hasPhoto) add(acts, el('button', { class: 'sec small', onclick: function () { showPhoto(p); } }, 'Photo'));
+    if (o.committee) add(acts, el('button', { class: 'sec small', onclick: function () { idCheck(p, o.reload); } }, 'ID check'));
+    p.entries.forEach(function (en) {
+      add(acts, el('button', { class: 'danger small', onclick: once(function (b) {
+        return confirmBox('Remove ' + p.name + '?', 'They will be taken out of ' + complexName(o.complex) + ' ' + en.name + '. This frees a slot.', 'Remove', true).then(function (y) {
+          if (!y) return;
+          return busy(b, api('squad.remove', { playerId: p.playerId, sport: en.sport })).then(done(function () {
+            o.reload(function () {
+              p.entries = p.entries.filter(function (q) { return q.sport !== en.sport; });
+              p.sports = p.entries.map(function (q) { return q.name; });
+              if (!p.entries.length) { o.gone(); holder._open = ''; }
+            });
+          }));
+        });
+      }) }, 'Remove from ' + en.name));
+    });
+  }
+  var more = addSportButton(p, o.reload);
+  if (more) add(acts, more);
+  var verify = p.verify || 'Pending';
+  function toggle() { holder._open = open ? '' : p.playerId; o.redraw(); }
+  return el('div', { class: 'item tap', role: 'button', tabindex: '0', 'aria-expanded': String(open),
+    onclick: function (e) { if (e.target.closest && e.target.closest('.actions')) return; toggle(); },
+    onkeydown: function (e) { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } } },
+    el('div', { class: 'grow' }, el('div', { class: 'name', text: o.title + (p.lead ? ' (C)' : '') }),
+      el('div', { class: 'sub', text: o.sub }),
+      open ? el('div', { class: 'sub', text: (o.sub.indexOf(p.mobile) < 0 ? p.mobile + ' · ' : '') + (p.gender === 'F' ? 'F' : 'M') + (p.createdBy && p.createdBy !== 'self' ? ' · added by ' + p.createdBy : '') }) : null,
+      open ? el('div', {}, el('span', { class: 'badge ' + verifyClass(verify), text: 'ID: ' + verify }), ' ') : null,
+      open ? el('div', { class: 'sub', text: idState(p) }) : null,
+      acts.childNodes.length ? acts : null),
+    el('span', { class: 'badge ' + (p.status === 'Approved' ? 'good' : 'warn'), text: p.status }));
+}
+
 function drawSquad(holder, complex, sport, r) {
   clear(holder);
   if (!r.ok) { add(holder, msg('bad', r.error)); return; }
   var reload = function (patch) { squadChanged(holder, complex, sport, r, typeof patch === 'function' ? patch : null); };
   if (r.all) {   // the "All" pill: every player of the complex. Tap a name for what you can do with that player.
     var list = el('div', { class: 'card' }, el('h2', { text: complexName(complex) + ': all players (' + r.players.length + ')' }),
-      r.players.length ? el('p', { class: 'hint', text: 'Tap a name for options, or + Add sport to put them in another sport.' }) : el('p', { class: 'muted', text: 'No one has registered yet.' }));
+      r.players.length ? el('p', { class: 'hint', text: 'Tap a name to edit, check ID or remove.' }) : el('p', { class: 'muted', text: 'No one has registered yet.' }));
     r.players.forEach(function (p) {
-      var open = holder._open === p.playerId;
-      var acts = null;
-      if (open) {
-        acts = el('div', { class: 'actions' });
-        if (p.canEdit && p.status !== 'Approved') add(acts, el('button', { class: 'small', onclick: once(function (b) {
-          return busy(b, api('squad.approve', { playerId: p.playerId })).then(done(function () { reload(function () { p.status = 'Approved'; }); }));
-        }) }, 'Approve'));
-        if (p.canEdit) add(acts, el('button', { class: 'sec small', onclick: function () { editPlayer(p, reload); } }, 'Edit'));
-        if (p.hasPhoto) add(acts, el('button', { class: 'sec small', onclick: function () { showPhoto(p); } }, 'Photo'));
-        if (r.committee) add(acts, el('button', { class: 'sec small', onclick: function () { idCheck(p, reload); } }, 'ID check'));
-        p.entries.forEach(function (en) {
-          add(acts, el('button', { class: 'danger small', onclick: once(function (b) {
-            return confirmBox('Remove ' + p.name + '?', 'They will be taken out of ' + complexName(complex) + ' ' + en.name + '. This frees a slot.', 'Remove', true).then(function (y) {
-              if (!y) return;
-              return busy(b, api('squad.remove', { playerId: p.playerId, sport: en.sport })).then(done(function () {
-                reload(function () {
-                  p.entries = p.entries.filter(function (q) { return q.sport !== en.sport; });
-                  p.sports = p.entries.map(function (q) { return q.name; });
-                  if (!p.entries.length) { r.players = r.players.filter(function (q) { return q !== p; }); holder._open = ''; }
-                });
-              }));
-            });
-          }) }, 'Remove from ' + en.name));
-        });
-      }
-      var verify = p.verify || 'Pending';
-      add(list, el('div', { class: 'item tap', role: 'button', tabindex: '0', 'aria-expanded': String(open),
-        onclick: function (e) { if (e.target.closest && e.target.closest('.actions')) return; holder._open = open ? '' : p.playerId; drawSquad(holder, complex, sport, r); },
-        onkeydown: function (e) { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); holder._open = open ? '' : p.playerId; drawSquad(holder, complex, sport, r); } } },
-        el('div', { class: 'grow' }, el('div', { class: 'name', text: p.name }),
-          el('div', { class: 'sub', text: p.playerId + ' · ' + p.sports.join(', ') }),
-          open ? el('div', { class: 'sub', text: p.mobile + ' · ' + (p.gender === 'F' ? 'F' : 'M') + (p.createdBy && p.createdBy !== 'self' ? ' · added by ' + p.createdBy : '') }) : null,
-          open ? el('div', {}, el('span', { class: 'badge ' + verifyClass(verify), text: 'ID: ' + verify }), ' ') : null,
-          open ? el('div', { class: 'sub', text: idState(p) }) : null,
-          acts,
-          p.canJoin && p.canJoin.length ? el('div', { class: 'actions' }, addSportButton(p, reload)) : null),
-        el('span', { class: 'badge ' + (p.status === 'Approved' ? 'good' : 'warn'), text: p.status })));
+      add(list, playerRow(holder, p, { complex: complex, committee: r.committee, title: p.name, sub: p.playerId + ' · ' + p.sports.join(', '), reload: reload,
+        redraw: function () { drawSquad(holder, complex, sport, r); },
+        gone: function () { r.players = r.players.filter(function (q) { return q !== p; }); } }));
     });
     add(holder, list);
     return;
@@ -2525,7 +2556,7 @@ function drawSquad(holder, complex, sport, r) {
     var verify = p.verify || 'Pending';
     var isMe = r.me && r.me.playerId && r.me.playerId === p.playerId;
     add(card, el('div', { class: 'item' }, thumb,
-      el('div', { class: 'grow' }, el('div', { class: 'name', text: p.name + (isMe ? ' (you)' : '') }),
+      el('div', { class: 'grow' }, el('div', { class: 'name', text: p.name + (p.lead ? ' (C)' : '') + (isMe ? ' (you)' : '') }),
         el('div', { class: 'sub', text: p.playerId + ' · ' + p.mobile + ' · ' + (p.gender === 'F' ? 'F' : 'M') + (p.createdBy && p.createdBy !== 'self' ? ' · added by ' + p.createdBy : '') }),
         el('div', {}, el('span', { class: 'badge ' + (p.status === 'Approved' ? 'good' : 'warn'), text: p.status }), ' ',
           el('span', { class: 'badge ' + verifyClass(verify), text: 'ID: ' + verify })),
