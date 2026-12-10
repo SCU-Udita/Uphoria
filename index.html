@@ -172,6 +172,14 @@
   .nextpick { margin-bottom:8px; }
   .nextpick small { display:block; font-weight:400; opacity:.9; margin-top:2px; }
   .teamblock { border-top:1px solid var(--line); margin-top:8px; }
+  .fold > summary { display:flex; align-items:center; justify-content:space-between; gap:8px; min-height:44px; cursor:pointer; list-style:none; }
+  .fold > summary::-webkit-details-marker { display:none; }
+  .fold > summary h2 { margin:0; border-left:5px solid var(--brand); padding-left:10px; }
+  .fold > summary::after { content:''; flex:none; width:9px; height:9px; margin:0 6px 4px 0; border:solid var(--muted); border-width:0 2px 2px 0; transform:rotate(45deg); }
+  .fold[open] > summary { margin-bottom:8px; }
+  .fold[open] > summary::after { margin-bottom:-4px; transform:rotate(225deg); }
+  .totals th, .totals td { padding-left:4px; padding-right:4px; }
+  .totals tfoot td, .totals .sum { font-weight:700; }
   .teamblock summary { cursor:pointer; font-weight:700; padding:12px 0; }
   .scorecard summary { cursor:pointer; color:var(--brand-text); font-weight:600; font-size:14px; margin-top:8px; }
   .rub { display:grid; grid-template-columns:76px minmax(0,1fr) auto; gap:8px; font-size:14px; padding:8px 0; border-top:1px solid var(--line); }
@@ -199,7 +207,12 @@
   .scan-photo { width:min(62vw, 240px); aspect-ratio:3/4; object-fit:cover; border-radius:14px; background:#e9ecf1; display:block; margin:0 auto 12px; }
   .scan-name { font-size:32px; font-weight:800; line-height:1.15; overflow-wrap:anywhere; }
   .scan-line { font-size:19px; margin-top:4px; }
-  .scan-mobile { display:inline-block; font-size:24px; font-weight:700; margin-top:8px; color:var(--ink); text-decoration:none; letter-spacing:.5px; }
+  .callbtn { flex:none; display:inline-flex; align-items:center; justify-content:center; gap:8px; width:44px; height:44px; border-radius:99px; border:1px solid var(--line); background:#fff; color:var(--brand-text); text-decoration:none; }
+  .callbtn:active { background:var(--line); }
+  .callbtn svg { width:20px; height:20px; flex:none; }
+  .callbtn.wide { width:auto; padding:0 18px; font-size:18px; font-weight:700; color:var(--ink); }
+  .scan-mobile.callbtn.wide { margin-top:8px; height:52px; font-size:24px; letter-spacing:.5px; }
+  a.callnum { color:inherit; text-decoration:underline; white-space:nowrap; display:inline-block; padding:6px 0; }
   .scan-id { margin-top:14px; border-radius:12px; padding:12px; font-size:18px; font-weight:600; }
   .scan-id.ok { background:var(--good-bg); color:var(--good); }
   .scan-id.ask { background:#eef2fb; color:#1f3a8a; }
@@ -1160,6 +1173,33 @@ function store(k, v) { try { if (v === undefined) return localStorage.getItem(k)
 function sportName(c) { var s = S.sports.filter(function (x) { return x.code === c; })[0]; return s ? s.name : c; }
 function complexName(c) { var s = S.complexes.filter(function (x) { return x.code === c; })[0]; return s ? s.name : c; }
 function opt(v, t, sel) { return el('option', { value: v, selected: sel }, t); }
+// ---------- call a person: one tap copies the number and opens the phone's dialer (the tel: link does the dialling).
+// Staff screens only: never put this on Match Centre or any other public screen.
+var PHONE_SVG = '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 4h4l2 5-2.5 1.5a11 11 0 0 0 5 5L15 13l5 2v4a2 2 0 0 1-2 2A16 16 0 0 1 3 6a2 2 0 0 1 2-2z"/></svg>';
+function copyNumber(num) {
+  function said() { toast(num + ' copied'); }
+  function old() {
+    var t = el('textarea', { readonly: true, style: 'position:fixed;top:0;opacity:0' });
+    t.value = num; document.body.appendChild(t); t.select();
+    try { if (document.execCommand('copy')) said(); } catch (e) {}
+    document.body.removeChild(t);
+  }
+  if (navigator.clipboard && navigator.clipboard.writeText) navigator.clipboard.writeText(num).then(said, old); else old();
+}
+function telLink(mobile, props) {
+  var num = String(mobile);
+  props.href = 'tel:' + num;
+  props.onclick = function (e) { e.stopPropagation(); copyNumber(num); };
+  return el('a', props);
+}
+// Round phone button for a list row; with showNumber, a wider one that shows the number too.
+function callButton(name, mobile, showNumber, extra) {
+  if (!mobile) return null;
+  var a = telLink(mobile, { class: 'callbtn' + (showNumber ? ' wide' : '') + (extra ? ' ' + extra : ''), 'aria-label': 'Call ' + name + (showNumber ? ' on ' + mobile : '') });
+  a.innerHTML = PHONE_SVG;
+  if (showNumber) add(a, el('span', { text: String(mobile) }));
+  return a;
+}
 
 // ---------- team colours
 // One line per team: [main colour, text on it, darker shade, readable text on white, light tint].
@@ -1292,7 +1332,7 @@ var RC = 'eu_rc1:', PH = 'eu_ph1:', RC_SEQ = 0, RC_BUSY = 0, RC_GEN = 0, PHOTO_M
 // Copies that survive a save: team and sport lists, rules and who is logged in rarely change.
 // (They are still checked with the server each time their screen opens.)
 var RC_KEEP = { 'cfg2': 1, 'me': 1 };
-var READ_ACTIONS = { 'notices.get': 1, 'me': 1, 'squad.list': 1, 'photo.get': 1, 'id.get': 1, 'id.queue': 1, 'fixtures.list': 1, 'lineup.get': 1, 'users.list': 1, 'log.list': 1, 'settings.get': 1, 'awards.get': 1 };
+var READ_ACTIONS = { 'notices.get': 1, 'me': 1, 'squad.list': 1, 'photo.get': 1, 'id.get': 1, 'id.queue': 1, 'fixtures.list': 1, 'lineup.get': 1, 'users.list': 1, 'log.list': 1, 'settings.get': 1, 'awards.get': 1, 'contacts.list': 1 };
 READ_ACTIONS['spec.list'] = 1; READ_ACTIONS['spec.photo.get'] = 1;
 function rcGet(k) { try { var v = store(RC + k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
 function rcPut(k, v) {
@@ -2282,6 +2322,7 @@ function staffHome() {
   if (!committee() && has('VERIFIER')) tabs.push(['pin', 'PIN entry']);
   if (!committee() && has('VERIFIER')) tabs.push(['ids', 'ID check']);
   if (committee() || has('LEAD')) tabs.push(['squads', 'Squads']);
+  if (!committee() && has('LEAD')) tabs.push(['contacts', 'Contacts']);   // the committee already reaches everyone from Squads and the staff list
   if (committee() || has('LEAD')) tabs.push(['spectators', 'Spectators']);
   if (!committee() && !has('VERIFIER') && has('LEAD')) tabs.push(['ids', 'Spectator IDs']);
   if (!gateOnly) tabs.push(['matches', 'Matches']);
@@ -2296,10 +2337,41 @@ function staffHome() {
   }));
   var body = el('div');
   add(root, [bar, body]);
-  ({ squads: squadsTab, spectators: spectatorsTab, matches: matchesTab, committee: committeeTab, ids: idsTab, gate: gateTab, pin: pinTab })[S.tab](body);
+  ({ squads: squadsTab, spectators: spectatorsTab, matches: matchesTab, contacts: contactsTab, committee: committeeTab, ids: idsTab, gate: gateTab, pin: pinTab })[S.tab](body);
 }
 
 function gateTab(body) { add(body, [attendeeCard(), registerCard()]); }
+
+// Complex leads: call the committee, or any player of any complex. Type a name to find someone quickly.
+function contactsTab(body) {
+  add(body, el('div', { class: 'spin', text: 'Loading contacts…' }));
+  cached(body, 'contacts', function () { return api('contacts.list'); }, function (r) {
+    clear(body);
+    if (!r.ok) { add(body, msg('bad', r.error)); return; }
+    function row(p, sub) {
+      return el('div', { class: 'item' }, el('div', { class: 'grow' }, el('div', { class: 'name', text: p.name + (p.lead ? ' (C)' : '') }),
+        el('div', { class: 'sub', text: p.mobile + (sub ? ' · ' + sub : '') })), callButton(p.name, p.mobile));
+    }
+    var list = el('div');
+    var find = el('input', { type: 'text', id: 'ct-find', placeholder: 'Type a name', autocomplete: 'off', oninput: draw });
+    function draw() {
+      var q = find.value.trim().toLowerCase();
+      clear(list);
+      r.teams.forEach(function (t) {
+        var players = t.players.filter(function (p) { return !q || p.name.toLowerCase().indexOf(q) >= 0; });
+        if (!players.length) return;
+        var d = el('details', { class: 'teamblock' }, el('summary', {}, el('span', { class: 'dot', style: teamStyle(t.code), 'aria-hidden': 'true' }), t.name,
+          el('span', { class: 'muted', text: ' (' + players.length + ')' })), players.map(function (p) { return row(p, p.sports); }));
+        d.open = !!q;
+        add(list, d);
+      });
+      if (!list.firstChild) add(list, el('p', { class: 'muted', text: q ? 'No player by that name.' : 'No one has registered yet.' }));
+    }
+    add(body, el('div', { class: 'card' }, el('h2', { text: 'Organizing committee' }), r.committee.map(function (p) { return row(p, ''); })));
+    add(body, el('div', { class: 'card' }, el('h2', { text: 'All players' }), el('label', { for: 'ct-find' }, 'Find a player'), find, list));
+    draw();
+  });
+}
 // PIN entry tab for gate verifiers: the same box that sits at the bottom of Match Centre (a QR scan itself opens from the phone's camera).
 function pinTab(body) { add(body, gateStaffCard()); }
 
@@ -2401,7 +2473,7 @@ function drawAllTeams(holder, sport, r) {
       }),
       extra.map(function (l) {
         return el('div', { class: 'item' }, el('div', { class: 'grow' }, el('div', { class: 'name', text: l.name + ' (C)' }),
-          el('div', { class: 'sub', text: l.mobile + ' · not playing' + (sport === 'ALL' ? '' : ' ' + sportName(sport)) })));
+          el('div', { class: 'sub', text: l.mobile + ' · not playing' + (sport === 'ALL' ? '' : ' ' + sportName(sport)) })), callButton(l.name, l.mobile));
       }),
       players.length || extra.length ? null : el('p', { class: 'muted', text: 'No one has registered yet.' }));
     // A filter opens the matching teams; with "Everyone" they stay as you left them.
@@ -2485,7 +2557,7 @@ function playerRow(holder, p, o) {
   var verify = p.verify || 'Pending';
   function toggle() { holder._open = open ? '' : p.playerId; o.redraw(); }
   return el('div', { class: 'item tap', role: 'button', tabindex: '0', 'aria-expanded': String(open),
-    onclick: function (e) { if (e.target.closest && e.target.closest('.actions')) return; toggle(); },
+    onclick: function (e) { if (e.target.closest && e.target.closest('.actions, .callbtn')) return; toggle(); },
     onkeydown: function (e) { if (e.target !== e.currentTarget) return; if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle(); } } },
     el('div', { class: 'grow' }, el('div', { class: 'name', text: o.title + (p.lead ? ' (C)' : '') }),
       el('div', { class: 'sub', text: o.sub }),
@@ -2493,7 +2565,8 @@ function playerRow(holder, p, o) {
       open ? el('div', {}, el('span', { class: 'badge ' + verifyClass(verify), text: 'ID: ' + verify }), ' ') : null,
       open ? el('div', { class: 'sub', text: idState(p) }) : null,
       acts.childNodes.length ? acts : null),
-    el('span', { class: 'badge ' + (p.status === 'Approved' ? 'good' : 'warn'), text: p.status }));
+    el('span', { class: 'badge ' + (p.status === 'Approved' ? 'good' : 'warn'), text: p.status }),
+    callButton(p.name, p.mobile));
 }
 
 function drawSquad(holder, complex, sport, r) {
@@ -2561,7 +2634,7 @@ function drawSquad(holder, complex, sport, r) {
         el('div', {}, el('span', { class: 'badge ' + (p.status === 'Approved' ? 'good' : 'warn'), text: p.status }), ' ',
           el('span', { class: 'badge ' + verifyClass(verify), text: 'ID: ' + verify })),
         el('div', { class: 'sub', text: idState(p) }),
-        acts)));
+        acts), callButton(p.name, p.mobile)));
   });
   add(holder, card);
   // The one thing to do after approving: choose who plays next.
@@ -2587,6 +2660,7 @@ function drawSquad(holder, complex, sport, r) {
     var rem = el('div', { class: 'card', style: 'margin-top:12px' }, el('h2', { text: 'Removed from this squad (' + r.removed.length + ')' }));
     r.removed.forEach(function (p) {
       add(rem, el('div', { class: 'item' }, el('div', { class: 'grow' }, el('div', { class: 'name', text: p.name }), el('div', { class: 'sub', text: p.playerId + ' · ' + p.mobile })),
+        callButton(p.name, p.mobile),
         el('button', { class: 'sec small', onclick: once(function (b) {
           return busy(b, api('squad.restore', { playerId: p.playerId, sport: sport })).then(done(function () {
             toast('Restored ' + p.name);
@@ -2634,6 +2708,7 @@ function idCheck(p, reload) {
       return [el('h3', { text: title }), el('div', { class: 'idview' }, img)];
     }
     add(s, [el('h2', { text: 'ID check: ' + p.name }), el('div', { class: 'muted', text: (kind === 'spectator' ? 'Spectator · ' : '') + pid }),
+      p.mobile ? el('div', { style: 'margin-top:8px' }, callButton(p.name, p.mobile, true)) : null,
       el('p', {}, el('span', { class: 'badge ' + verifyClass(now), text: 'ID: ' + now })),
       p.verifyBy ? el('div', { class: 'hint', text: 'Last set by ' + p.verifyBy + ' on ' + p.verifyAt }) : null,
       p.idUploadedAt ? el('div', { class: 'hint', text: 'ID uploaded on ' + p.idUploadedAt }) : null,
@@ -2662,27 +2737,38 @@ function idCheck(p, reload) {
 
 // Everyone whose ID is waiting to be checked, in one place (committee tab, or the ID tab for verifiers and leads;
 // the server decides which IDs each person may see). Always read from the server.
-function idQueueCard() {
-  var card = el('div', { class: 'card' });
+// A card that starts closed: tap its heading (down arrow) to open it.
+function foldCard(title) {
+  var head = el('h2', { text: title });
+  var d = el('details', { class: 'card fold' }, el('summary', {}, head));
+  return { node: d, head: head };
+}
+// fold: closed until tapped (the committee page); the count stays visible in the heading.
+function idQueueCard(fold) {
+  var f = fold ? foldCard('IDs to check') : null;
+  var card = el('div', fold ? {} : { class: 'card' });
+  if (f) add(f.node, card);
+  function title(text) { if (!f) return el('h2', { text: text }); f.head.textContent = text; return null; }
   function load() {
-    add(clear(card), [el('h2', { text: 'IDs to check' }), el('div', { class: 'spin', text: 'Loading…' })]);
+    add(clear(card), [title('IDs to check'), el('div', { class: 'spin', text: 'Loading…' })]);
     api('id.queue').then(function (r) {
       clear(card);
-      if (!r.ok) { add(card, [el('h2', { text: 'IDs to check' }), msg('bad', r.error), el('button', { class: 'sec full', onclick: load }, 'Try again')]); return; }
-      add(card, el('h2', { text: 'IDs to check (' + r.players.length + ')' }));
+      if (!r.ok) { add(card, [title('IDs to check'), msg('bad', r.error), el('button', { class: 'sec full', onclick: load }, 'Try again')]); return; }
+      add(card, title('IDs to check (' + r.players.length + ')'));
       if (!r.players.length) add(card, el('p', { class: 'muted', text: 'Nothing waiting.' }));
       r.players.forEach(function (p) {
         add(card, el('div', { class: 'item' }, el('div', { class: 'grow' },
           el('div', { class: 'name', text: p.name }),
           el('div', { class: 'sub', text: p.complexName + (p.sports ? ' · ' + p.sports : '') + ' · ' + (p.id || p.playerId) }),
           p.verify === 'Not verified' ? el('span', { class: 'badge bad', text: 'Sent again after rejection' }) : null),
+          callButton(p.name, p.mobile),
           el('button', { class: 'sec small', onclick: function () { idCheck(p, load); } }, 'ID check')));
       });
       add(card, el('button', { class: 'sec full', style: 'margin-top:8px', onclick: load }, 'Refresh list'));
     });
   }
   load();
-  return card;
+  return f ? f.node : card;
 }
 
 // ---------- spectators: approvals (committee: all complexes; a rep: their own complex)
@@ -2741,7 +2827,7 @@ function drawSpectators(holder, r, reload) {
           el('span', { class: 'badge ' + (verify === 'Verified' ? 'good' : 'warn'), text: verify === 'Verified' ? 'ID verified' : 'ID not checked yet' })),
         s.status === 'Approved' && s.approvedBy ? el('div', { class: 'sub', text: 'Approved by ' + s.approvedBy }) : null,
         s.isMe && s.status !== 'Approved' ? el('div', { class: 'sub', text: 'You can\'t approve yourself; ask the committee.' }) : null,
-        acts)));
+        acts), callButton(s.name, s.mobile)));
   });
   add(holder, card);
   add(holder, el('button', { class: 'sec full', onclick: reload }, 'Refresh list'));
@@ -2757,6 +2843,7 @@ function spectatorIdCheck(s, reload) {
       return [el('h3', { text: title }), el('div', { class: 'idview' }, img)];
     }
     add(m, [el('h2', { text: 'ID check: ' + s.name }), el('div', { class: 'muted', text: s.spectatorId }),
+      s.mobile ? el('div', { style: 'margin-top:8px' }, callButton(s.name, s.mobile, true)) : null,
       el('p', {}, el('span', { class: 'badge ' + (now === 'Verified' ? 'good' : 'warn'), text: now === 'Verified' ? 'ID verified' : 'ID not checked yet' })),
       s.verifyBy ? el('div', { class: 'hint', text: 'Last set by ' + s.verifyBy + ' on ' + s.verifyAt }) : null,
       pics,
@@ -3265,7 +3352,7 @@ function invitedCard(us, reload) {
         el('div', { class: 'name', text: u.name }), el('div', { class: 'sub', text: u.mobile }),
         el('div', { class: 'sub', text: roleLabel(r.role) + ' · ' + (r.complex ? complexName(r.complex) : 'Udita') }),
         el('div', { class: 'sub', text: u.status === 'invited' ? 'Invited: PIN not set yet' : 'PIN set: profile not done' }),
-        canFix ? el('div', { class: 'actions' }, el('button', { class: 'sec small', onclick: function () { editInviteBox(u, reload); } }, 'Fix name or number')) : null)));
+        canFix ? el('div', { class: 'actions' }, el('button', { class: 'sec small', onclick: function () { editInviteBox(u, reload); } }, 'Fix name or number')) : null), callButton(u.name, u.mobile)));
     });
   }
   draw();
@@ -3295,19 +3382,30 @@ function committeeTab(body) {
     var st = rs[0], us = rs[1];
     if (!st.ok) { add(body, msg('bad', st.error)); return; }
     var reload = function () { clear(body); committeeTab(body); };
-    add(body, idQueueCard());
+    add(body, idQueueCard(true));
     add(body, el('div', { class: 'card' }, el('h2', { text: 'Event controls' }),
       el('div', { class: 'item' }, el('div', { class: 'grow' }, el('div', { class: 'name', text: 'Registration' }), el('div', { class: 'sub', text: st.regOpen ? 'Open to players' : 'Closed' })),
         el('button', { class: 'sec small', onclick: once(function (b) { return busy(b, api('settings.set', { key: 'REG_OPEN', value: !st.regOpen })).then(done(reload)); }) }, st.regOpen ? 'Close' : 'Open'))));
 
-    var tbl = el('table', {}, el('thead', {}, el('tr', {}, el('th', { text: 'Complex' }), S.sports.map(function (s) { return el('th', { class: 'n', text: s.code }); }), el('th', { class: 'n', text: 'Pending' }))),
-      el('tbody', {}, S.complexes.map(function (c) {
-        return el('tr', {}, el('td', {}, el('span', { class: 'dot', style: teamStyle(c.code), 'aria-hidden': 'true' }), c.name), S.sports.map(function (s) {
-          return el('td', { class: 'n', text: c.sports.indexOf(s.code) >= 0 ? String(st.counts[c.code + '|' + s.code] || 0) : '–' });
-        }), el('td', { class: 'n', text: String(st.pending[c.code] || 0) }));
-      })));
+    // Each row and column is added up. The sport columns count entries, so the line under the table counts people once.
+    function n(v, sum) { return el('td', { class: sum ? 'n sum' : 'n', text: String(v) }); }
+    function entries(c, s) { return st.counts[c + '|' + s] || 0; }
+    var colTotals = S.sports.map(function () { return 0; }), allPending = 0, allEntries = 0;
+    var bodyRows = S.complexes.map(function (c) {
+      var rowTotal = 0, pend = st.pending[c.code] || 0;
+      var cells = S.sports.map(function (s, i) {
+        if (c.sports.indexOf(s.code) < 0) return n('–');
+        var v = entries(c.code, s.code); rowTotal += v; colTotals[i] += v; return n(v);
+      });
+      allPending += pend; allEntries += rowTotal;
+      return el('tr', {}, el('td', {}, el('span', { class: 'dot', style: teamStyle(c.code), 'aria-hidden': 'true' }), c.name), cells, n(pend), n(rowTotal, true));
+    });
+    var tbl = el('table', { class: 'totals' }, el('thead', {}, el('tr', {}, el('th', { text: 'Complex' }), S.sports.map(function (s) { return el('th', { class: 'n', text: s.code }); }), el('th', { class: 'n', text: 'Pending' }), el('th', { class: 'n', text: 'Total' }))),
+      el('tbody', {}, bodyRows),
+      el('tfoot', {}, el('tr', {}, el('td', { text: 'Total' }), colTotals.map(function (v) { return n(v); }), n(allPending), n(allEntries))));
     add(body, el('div', { class: 'card' }, el('h2', { text: 'Registrations' }), el('div', { style: 'overflow-x:auto' }, tbl),
-      el('p', { class: 'hint', text: 'Pending = registered but not yet approved by their complex lead.' })));
+      st.players === undefined ? null : el('p', { style: 'font-weight:700;margin:10px 0 0', text: 'Players registered: ' + st.players }),
+      el('p', { class: 'hint', text: 'Total adds up the sport columns, so someone playing two sports is counted twice there and once in "Players registered". Pending = registered but not yet approved by their complex lead.' })));
 
     // staff
     // Staff are added by mobile number: one person, or a pasted list. The role exists at once; a lead's or committee member's powers
@@ -3379,14 +3477,14 @@ function committeeTab(body) {
             }) : null,
             canManage && !u.owner && u.active && u.userId !== S.me.userId ? el('button', { class: 'danger small', onclick: once(function (b) {
               return confirmBox('Disable ' + u.name + '?', 'They are logged out and can\'t log in again until their PIN is reset.', 'Disable', true).then(function (y) { if (y) return busy(b, api('users.disable', { userId: u.userId })).then(done(reload)); });
-            }) }, 'Disable') : null))));
+            }) }, 'Disable') : null)), callButton(u.name, u.mobile)));
       });
       add(body, list);
     }
     // scoring rules (edited in the Scoring tab of the Sheet)
     if (st.scoring) {
-      var sc = el('div', { class: 'card' }, el('h2', { text: 'Scoring rules' }),
-        el('p', { class: 'hint', text: 'To change these, edit the Value column in the Scoring tab of the Google Sheet. Changes apply straight away.' }));
+      var rules = foldCard('Scoring rules'), sc = rules.node;
+      add(sc, el('p', { class: 'hint', text: 'To change these, edit the Value column in the Scoring tab of the Google Sheet. Changes apply straight away.' }));
       st.scoring.forEach(function (sp) {
         add(sc, el('h3', { text: sp.name }));
         add(sc, el('div', { style: 'overflow-x:auto' }, el('table', {}, el('tbody', {}, sp.rules.map(function (r) {
@@ -4010,7 +4108,7 @@ function scanCard(r, again, reload) {
       el('div', { class: 'scan-name', text: r.name }),
       el('div', { class: 'scan-line', text: r.complexName + ' · ' + (r.isGuest ? 'Guest' : r.type === 'spectator' ? 'Spectator' : 'Player') }),
       r.isGuest ? el('div', { class: 'scan-line', style: 'font-weight:700', text: 'Guest of ' + r.guestOf }) : null,
-      el('a', { class: 'scan-mobile', href: 'tel:' + r.mobile, text: r.mobile }),
+      callButton(r.name, r.mobile, true, 'scan-mobile'),
       (staffView && needsId) ? [id, vb, err, entry] : [entry, id, vb, err],
       el('div', { class: 'scan-foot' }, 'Gate use only. The face above should match the person in front of you. ',
         !signedIn && EXEC ? el('span', {}, 'Entry is logged only when gate staff are signed in on this phone. ', el('a', { href: '?p=staff' }, 'Gate staff sign in')) : null)));
@@ -4054,6 +4152,7 @@ var ATT_CSS = [
   '.att-table td.att-ph img { width:36px; height:48px; object-fit:cover; border-radius:4px; display:block; }',
   '.att-table td.att-id { width:70px; font-weight:700; }',
   '.att-table tr { break-inside:avoid; }',
+  '@media print { .att-table a.callnum { text-decoration:none; padding:0; } }',
   '.att-foot { display:none; }',
   '.att-sum { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:13px; margin:4px 0 10px; }',
   '@media print {',
@@ -4137,7 +4236,7 @@ function attendeeView() {
         el('td', {}, p.name, p.isGuest ? el('div', { class: 'muted', style: 'font-size:12px', text: 'Guest of ' + p.guestOf }) : null),
         el('td', { text: p.type }),
         el('td', { text: p.complexName }),
-        el('td', { text: p.mobile }),
+        el('td', {}, p.mobile ? telLink(p.mobile, { class: 'callnum', text: String(p.mobile), 'aria-label': 'Call ' + p.name + ' on ' + p.mobile }) : null),
         el('td', { class: 'att-id', text: p.idVerified ? '✓ Yes' : '' }),
         el('td', { class: 'att-in-t', text: p.enteredAt ? time12(p.enteredAt) + (p.via === 'PIN' ? ' (PIN)' : '') : p.assumed ? 'Resident' : '' }));
     });
