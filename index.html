@@ -2664,7 +2664,7 @@ function contactsTab(body) {
   });
 }
 // PIN entry tab for gate verifiers: the same box that sits at the bottom of Match Centre (with the in-app QR scanner above it).
-function pinTab(body) { add(body, [scanButton('Scan a QR code'), gateStaffCard()]); }
+function pinTab(body) { add(body, [el('div', { style: 'margin-bottom:12px' }, scanButton('Scan a QR code')), gateStaffCard()]); }
 
 // ID tab for verifiers and complex leads: the same queue the committee has, limited by the server to what they may see.
 function idsTab(body) {
@@ -4008,8 +4008,9 @@ function playerCard() {
         return call('passLookup', m).then(function (q) { r.pass = q; return r; });
       })).then(function (r) {
         if (!r.ok) { add(out, msg('bad', r.error)); return; }
-        if (!r.found && r.pass && r.pass.ok && r.pass.found && r.pass.approved && r.pass.type === 'spectator') {
-          store('eu_player', JSON.stringify({ mobile: m, spectator: true })); store('eu_res', null);
+        if (!r.found && r.pass && r.pass.ok && r.pass.found && r.pass.approved && (r.pass.type === 'spectator' || r.pass.type === 'staff')) {
+          // Staff and spectators get the entry QR only. A staff entry is re-checked later in case they are also approved to play.
+          store('eu_player', JSON.stringify({ mobile: m, spectator: true, staff: r.pass.type === 'staff' })); store('eu_res', null);
           S.player = null; S.gl = null; S.guestNode = S.entryNode = null; paint(); renderResults(); window.scrollTo(0, 0);
           return;
         }
@@ -4031,10 +4032,17 @@ function playerCard() {
 // On opening the results page: refresh the remembered player's sports and show any reschedule pop-up.
 function checkSavedPlayer() {
   var p = savedPlayer();
-  if (!p || p.spectator) return;
-  S.player = { complex: p.complex, sports: p.sports };
+  if (!p || (p.spectator && !p.staff)) return;
+  if (!p.staff) S.player = { complex: p.complex, sports: p.sports };
   call('playerLookup', p.mobile).then(function (r) {
     if (!r.ok) return;
+    if (p.staff) {   // a staff member who has since been approved to play now gets their matches too
+      if (!r.found) return;
+      store('eu_player', JSON.stringify({ mobile: p.mobile, complex: r.player.complex, sports: r.player.sports })); store('eu_res', 'mine');
+      S.player = r.player; S.gl = null; S.guestNode = S.entryNode = null; if (S.meCard) S.meCard.replaceWith(S.meCard = playerCard()); renderResults();
+      showNotices(r.notices, function (ids) { call('playerNoticesSeen', p.mobile, ids); });
+      return;
+    }
     if (!r.found) { store('eu_player', null); S.player = null; S.gl = null; S.guestNode = S.entryNode = null; if (S.meCard) S.meCard.replaceWith(S.meCard = playerCard()); renderResults(); return; }
     store('eu_player', JSON.stringify({ mobile: p.mobile, complex: r.player.complex, sports: r.player.sports }));
     S.player = r.player;
@@ -4096,7 +4104,7 @@ function loadGuests() {
   var req = p.spectator ? call('passLookup', p.mobile).then(function (q) {
     if (!q.ok) return q;
     if (!q.found || !q.approved) return { ok: true, found: false };
-    return { ok: true, found: true, spec: true, guests: [], player: { firstName: q.firstName, name: q.firstName, status: 'Approved', complexName: q.complexName, code: q.code, pin: q.pin, role: q.guestOf ? 'Guest of ' + q.guestOf : 'Spectator' } };
+    return { ok: true, found: true, spec: true, guests: [], player: { firstName: q.firstName, name: q.firstName, status: 'Approved', complexName: q.complexName, code: q.code, pin: q.pin, role: q.guestOf ? 'Guest of ' + q.guestOf : q.type === 'staff' ? q.role : 'Spectator' } };
   }) : call('guestList', p.mobile);
   req.then(function (r) {
     S.glBusy = false;
@@ -4156,22 +4164,25 @@ function gateStaffCard() {
   if (S.gateNode) return S.gateNode;
   var pin = el('input', { id: 'gs-pin', type: 'tel', inputmode: 'numeric', autocomplete: 'off', maxlength: '4', placeholder: '4-digit PIN', 'aria-describedby': 'gs-hint' });
   var out = el('div', { 'aria-live': 'polite' }), go = el('button', { type: 'submit' }, 'Check in');
+  // One person at a time: while their card shows, the PIN box is put away. "Enter next" brings back a fresh screen.
+  var fields = el('div', {}, el('label', { for: 'gs-pin' }, 'PIN of the person entering'),
+    el('div', { class: 'row' }, el('div', { class: 'grow' }, pin), go),
+    el('p', { class: 'hint', id: 'gs-hint', text: 'Shows the person, logs their entry for today and lets you mark their ID verified.' }));
+  var foot = el('div', { class: 'scanner-foot', hidden: true }, el('button', { type: 'button', class: 'full scanner-next gs-next', onclick: fresh }, 'Enter next'));
+  function fresh() { clear(out); out.style.paddingBottom = ''; fields.hidden = false; foot.hidden = true; pin.value = ''; pin.focus(); }
+  function show(x, again) { clear(out); add(out, scanCard(x, null, again)); out.style.paddingBottom = '80px'; fields.hidden = true; foot.hidden = false; pin.value = ''; pin.blur(); window.scrollTo(0, 0); }
   S.gateNode = el('form', { class: 'card', id: 'mc-gate', novalidate: true, style: 'margin-top:0', onsubmit: function (e) {
     e.preventDefault(); clear(out);
     if (!/^\d{4}$/.test(pin.value)) { add(out, msg('bad', 'Enter the 4-digit PIN (digits only).')); pin.focus(); return; }
     S.token = store('eu_tok') || S.token;
     var typed = pin.value;
     // "Mark ID verified" on the card asks again with the same PIN: the same guard within 2 minutes is a refresh, not a second entry.
-    function again() { return api('gate.pin', { pin: typed }).then(function (x) { clear(out); if (x.ok) add(out, scanCard(x, null, again)); else add(out, msg('bad', x.error)); }); }
+    function again() { return api('gate.pin', { pin: typed }).then(function (x) { if (x.ok) show(x, again); else { clear(out); add(out, msg('bad', x.error)); } }); }
     busy(go, api('gate.pin', { pin: typed })).then(function (r) {
       if (!r.ok) { add(out, msg('bad', r.error)); if (/^(Session expired|Please log in)/.test(r.error || '')) add(out, el('p', {}, el('a', { href: '?p=staff' }, 'Sign in again'))); pin.select(); return; }
-      add(out, scanCard(r, null, again));
-      pin.value = ''; pin.focus();
+      show(r, again);
     });
-  } }, el('h2', { text: 'Gate staff: check in by PIN' }),
-    el('label', { for: 'gs-pin' }, 'PIN of the person entering'),
-    el('div', { class: 'row' }, el('div', { class: 'grow' }, pin), go),
-    el('p', { class: 'hint', id: 'gs-hint', text: 'Shows the person, logs their entry for today and lets you mark their ID verified.' }), out);
+  } }, el('h2', { text: 'Gate staff: check in by PIN' }), fields, out, foot);
   return S.gateNode;
 }
 // Draws the QR with the name and rules onto a canvas and saves it as a PNG. If the phone will not download
@@ -4319,7 +4330,7 @@ function passView(root, ask) {
     if (my !== PASS_SEQ) return;
     if (!r.ok) { showPass(root, sp, 'Showing your saved QR. We could not refresh it just now.'); return; }
     if (r.found && r.approved) {
-      var np = { mobile: sp.mobile, code: r.code, pin: r.pin, first: r.firstName, type: r.type, complexName: r.complexName };
+      var np = { mobile: sp.mobile, code: r.code, pin: r.pin, first: r.firstName, type: r.type, role: r.role, complexName: r.complexName };
       store('eu_pass', JSON.stringify(np));
       if (np.code !== sp.code || np.pin !== sp.pin) showPass(root, np, '');
       return;
@@ -4342,11 +4353,11 @@ function passAsk(root, note, prefill) {
       if (my !== PASS_SEQ) return;
       if (!r.ok) { add(out, msg('bad', r.error)); return; }
       if (!r.found || !r.approved) { add(out, msg('info', r.message || 'Awaiting approval from your complex.')); return; }
-      store('eu_pass', JSON.stringify({ mobile: m, code: r.code, pin: r.pin, first: r.firstName, type: r.type, complexName: r.complexName }));
+      store('eu_pass', JSON.stringify({ mobile: m, code: r.code, pin: r.pin, first: r.firstName, type: r.type, role: r.role, complexName: r.complexName }));
       showPass(root, savedPass(), '');
     });
   } }, el('h2', { text: 'Your gate pass' }), el('label', { for: 'q-mobile' }, 'Enter the mobile number you registered with'), mobile,
-    el('p', { class: 'hint', text: 'Players and spectators both get a QR once approved. It is saved on this phone, so you can open it again without typing.' }), out,
+    el('p', { class: 'hint', text: 'Players, spectators and event staff all get a QR once approved. It is saved on this phone, so you can open it again without typing.' }), out,
     el('div', { class: 'row' }, el('button', { type: 'button', class: 'sec', onclick: function () { PASS_SEQ++; renderRegister(); } }, 'Back'), go),
     el('button', { type: 'button', class: 'sec full', style: 'margin-top:12px', onclick: function () { guestAsk(root); } }, 'I\'m a guest: enter the mobile of the player who invited me')));
   window.scrollTo(0, 0);
@@ -4391,7 +4402,7 @@ function showPass(root, p, note) {
   if (!p || !/^[0-9a-f]{24}$/.test(p.code || '')) { passAsk(root, ''); return; }
   var qr = el('div', { class: 'qrbox' });
   qr.innerHTML = qrSvg(PASS_BASE + '?p=scan&c=' + p.code);   // our own generator; the code was checked above
-  var kind = p.type === 'spectator' ? (p.guestOf ? 'Guest of ' + p.guestOf : 'Spectator') : 'Player';
+  var kind = p.type === 'spectator' ? (p.guestOf ? 'Guest of ' + p.guestOf : 'Spectator') : p.type === 'staff' ? p.role || 'Event staff' : 'Player';
   add(root, el('div', { class: 'card pass' },
     el('div', { class: 'muted', text: p.guestOf ? 'Guest gate pass' : 'Gate pass' }),
     el('div', { class: 'pass-name', text: p.first || '' }),
@@ -4417,8 +4428,9 @@ function scanCard(r, again, reload) {
   var err = el('div'), id;
   // Gate staff (signed in on this phone) get an unmissable state in the banner; everyone else keeps the calm note.
   var staffView = !!(r.canVerify || r.entry || r.entryError);
-  var needsId = !r.isGuest && !r.idVerified;
-  if (r.isGuest) id = null;
+  var isStaffPass = r.type === 'staff';   // event staff were added by the committee: no ID check
+  var needsId = !r.isGuest && !isStaffPass && !r.idVerified;
+  if (r.isGuest || isStaffPass) id = null;
   else if (r.idVerified) id = el('div', { class: 'scan-id ok', text: '✓ ID verified' + (r.verifiedBy ? ' by ' + r.verifiedBy : '') });
   else if (staffView) id = el('div', { class: 'scan-check', role: 'alert' }, el('b', { text: 'Before you tap Verify' }),
     el('div', { text: '1. Face matches the photo above' }), el('div', { text: '2. Name on the ID matches ' + r.name }),
@@ -4428,9 +4440,9 @@ function scanCard(r, again, reload) {
     ? el('div', { class: 'scan-banner amber', role: 'alert' }, 'ID not checked', el('div', { class: 'sub', text: 'Approved ' + (r.type === 'spectator' ? 'spectator' : 'player') + '. Check their ID now.' }))
     : (staffView && r.idVerified)
       ? el('div', { class: 'scan-banner ok' }, '✓ ID verified', el('div', { class: 'sub', text: 'Approved ' + (r.type === 'spectator' ? 'spectator' : 'player') + (r.verifiedBy ? '. Checked by ' + r.verifiedBy + '.' : '.') }))
-      : el('div', { class: 'scan-banner ok', text: '✓ Approved' });
+      : el('div', { class: 'scan-banner ok', text: isStaffPass ? '✓ Event staff' : '✓ Approved' });
   var vb = null;
-  if (r.canVerify && !r.idVerified && !r.isGuest && reload) {
+  if (r.canVerify && needsId && reload) {
     vb = el('button', { type: 'button', class: 'full', style: 'margin-top:12px' }, 'Mark ID verified');
     vb.onclick = function () {
       busy(vb, api('id.verify', { kind: r.type, id: r.id, playerId: r.type === 'player' ? r.id : undefined, status: 'Verified' })).then(function (x) {
@@ -4452,7 +4464,7 @@ function scanCard(r, again, reload) {
     el('div', { class: 'scan-body' },
       r.photo ? el('img', { class: 'scan-photo', src: r.photo, alt: 'Photo of ' + r.name }) : (r.isGuest ? null : el('div', { class: 'scan-photo' })),
       el('div', { class: 'scan-name', text: r.name }),
-      el('div', { class: 'scan-line', text: r.complexName + ' · ' + (r.isGuest ? 'Guest' : r.type === 'spectator' ? 'Spectator' : 'Player') }),
+      el('div', { class: 'scan-line', text: (r.complexName ? r.complexName + ' · ' : '') + (r.isGuest ? 'Guest' : isStaffPass ? r.role : r.type === 'spectator' ? 'Spectator' : 'Player') }),
       r.isGuest ? el('div', { class: 'scan-line', style: 'font-weight:700', text: 'Guest of ' + r.guestOf }) : null,
       callButton(r.name, r.mobile, true, 'scan-mobile'),
       (staffView && needsId) ? [id, vb, err, entry] : [entry, id, vb, err],
@@ -4464,6 +4476,9 @@ function scanCard(r, again, reload) {
 // goes back to the phone's camera app. Android reads QR codes itself; other phones (iPhone) load jsqr.js,
 // a file beside the front door page, the first time the scanner is opened.
 var QR_READER = null;
+// The pass just shown. Its QR is often still in front of the camera when Scan next is tapped, so it is skipped
+// until it has been out of view for a moment; otherwise the same person comes straight back.
+var LAST_PASS = { code: '', name: '' }, SAME_PASS_MS = 2500, SLOW_CHECK_MS = 8000;
 function qrReader() {
   if (QR_READER) return QR_READER;
   function viaJsQr() {
@@ -4522,12 +4537,19 @@ function openScanner() {
       var p = video.play(); if (p && p.catch) p.catch(function () {});
       reader.then(function (read) {
         if (my !== seq) return;
-        note.textContent = 'Point the camera at the QR code.';
+        note.textContent = LAST_PASS.name ? 'Point the camera at the next QR code.' : 'Point the camera at the QR code.';
+        var lastSeen = 0;
         (function tick() {
           if (my !== seq) return;
+          if (video.videoWidth && !lastSeen) lastSeen = Date.now();
           (video.videoWidth ? read(video) : Promise.resolve('')).then(function (text) {
             if (my !== seq) return;
             var code = (String(text || '').match(/[?&]p=scan&c=([0-9a-f]{24})(?![0-9a-f])/) || [])[1];
+            if (code && code === LAST_PASS.code && Date.now() - lastSeen < SAME_PASS_MS) {
+              lastSeen = Date.now();
+              note.textContent = 'Already checked' + (LAST_PASS.name ? ': ' + LAST_PASS.name : '') + '. Point at the next person\'s QR.';
+              setTimeout(tick, 150); return;
+            }
             if (code) { if (navigator.vibrate) navigator.vibrate(80); stop(); check(code); return; }
             if (text) note.textContent = 'That is not an Uphoria gate pass.';
             setTimeout(tick, 150);
@@ -4539,6 +4561,9 @@ function openScanner() {
   function check(code) {
     var my = ++seq;
     clear(body); add(body, el('div', { class: 'spin', text: 'Checking pass…' }));
+    next.parentNode.hidden = true;
+    // A slow network must not leave the guard stuck with no button.
+    setTimeout(function () { if (my !== seq || !body.querySelector('.spin')) return; add(body, msg('info', 'The network is slow. Wait, or tap Scan next and use the 4-digit PIN for this person.')); next.parentNode.hidden = false; }, SLOW_CHECK_MS);
     S.token = store('eu_tok') || S.token;
     call('passScan', code, S.token || '').then(function (r) {
       if (my !== seq || !view.parentNode) return;
@@ -4547,6 +4572,8 @@ function openScanner() {
       // An approved pass with no entry and no reason means the server did not accept this login.
       if (r.ok && r.approved && !r.entry && !r.entryError) add(body, [msg('bad', 'Entry NOT recorded. Sign in again, then rescan.'), el('p', {}, el('a', { href: '?p=staff' }, 'Sign in again'))]);
       add(body, scanCard(r, retry, function () { check(code); }));
+      // Only a pass that went through is skipped next time: a failed one can be scanned again at once.
+      LAST_PASS = r.ok && r.approved && r.entry ? { code: code, name: r.name } : { code: '', name: '' };
       view.scrollTop = 0;
     });
   }
@@ -4555,7 +4582,7 @@ function openScanner() {
   document.addEventListener('visibilitychange', onHide);
   start();
 }
-function scanButton(label) { return el('button', { type: 'button', class: 'full scan-open', style: 'margin-bottom:12px', onclick: openScanner }, label); }
+function scanButton(label) { return el('button', { type: 'button', class: 'full scan-open scanner-next', style: 'margin-bottom:0', onclick: openScanner }, label); }
 
 // What the QR opens: ?p=scan&c=<code>. Big and glanceable. Unknown or unapproved passes show no personal details.
 function renderScan() {
@@ -4572,8 +4599,9 @@ function renderScan() {
     clear(root);
     var again = el('button', { type: 'button', class: 'sec full', style: 'margin-top:12px', onclick: load }, 'Check again');
     add(root, scanCard(r, again, load));
+    if (r.entry) LAST_PASS = { code: code, name: r.name };
     // Opened from the phone's camera by signed-in gate staff: the next person can be scanned from here.
-    if (r.canVerify || r.entry || r.entryError) add(root, el('div', { style: 'margin-top:12px' }, scanButton('Scan next')));
+    if (r.canVerify || r.entry || r.entryError) add(root, [el('div', { style: 'height:80px' }), el('div', { class: 'scanner-foot' }, scanButton('Scan next'))]);
   }
   load();
 }
