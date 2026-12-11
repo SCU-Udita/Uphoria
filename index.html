@@ -4319,7 +4319,7 @@ function registerHtml(data, photos) {
     return '<tr><td>' + esc(g.name) + '</td><td class="n">' + c.players + '</td><td class="n">' + c.spectators + '</td><td class="n">' + c.guests + '</td><td class="n"><b>' + c.total + '</b></td><td class="n">' + c.pending + '</td></tr>';
   }).join('');
   var cover = '<section class="cover"><h1>Uphoria 2026</h1><h2>Registration and attendance register</h2>' +
-    '<p class="meta">Backup copy for the gate and the committee. Generated ' + esc(data.generatedAt) + '. Printed in black and white.</p>' +
+    '<p class="meta">Backup copy for the gate and the committee. Generated ' + esc(data.generatedAt) + '. Printed in black and white.' + (data.noHome ? ' <b>Udita (host complex) is not included.</b>' : '') + '</p>' +
     '<table class="sum"><thead><tr><th>Complex</th><th>Players</th><th>Spectators</th><th>Guests</th><th>Total people</th><th>Awaiting approval</th></tr></thead><tbody>' + sum +
     '<tr class="tot"><td>All complexes</td><td class="n">' + all.players + '</td><td class="n">' + all.spectators + '</td><td class="n">' + all.guests + '</td><td class="n">' + all.total + '</td><td class="n">' + all.pending + '</td></tr></tbody></table>' +
     '<h3>How to use this register</h3><ul>' +
@@ -4379,13 +4379,15 @@ function registerHtml(data, photos) {
 
 function registerCard() {
   var status = el('p', { class: 'hint', text: '' });
+  var udita = el('input', { type: 'checkbox' }); udita.checked = true;
   return el('div', { class: 'card' }, el('h2', { text: 'Registration register (backup attendance)' }),
     el('p', { class: 'hint', text: 'Everyone registered, complex by complex in A to Z order, with a small photo, mobile number and sports. The guests each player brings sit beside them, with tick boxes for each day. Opens in a new tab: choose Print, then Save as PDF (or a black-and-white printer). Takes about a minute with photos.' }),
-    el('button', { class: 'full', onclick: once(function (b) { return registerBuild(b, status); }) }, 'Make registration register'),
+    el('label', { class: 'check' }, udita, el('span', { text: 'Include Udita complex' })),
+    el('button', { class: 'full', onclick: once(function (b) { return registerBuild(b, status, udita.checked); }) }, 'Make registration register'),
     status);
 }
 
-function registerBuild(btn, status) {
+function registerBuild(btn, status, withUdita) {
   var win = window.open('', '_blank');
   if (!win) { status.textContent = 'Your browser blocked the new tab. Allow pop-ups for this page and try again.'; return Promise.resolve(); }
   function say(t) { status.textContent = t; try { win.document.body.textContent = t; } catch (e) { /* tab closed */ } }
@@ -4393,6 +4395,7 @@ function registerBuild(btn, status) {
   say('Loading the list…');
   return api('register.list', {}).then(function (r) {
     if (!r.ok) { say(r.error); return; }
+    if (!withUdita) { r.people = r.people.filter(function (p) { return p.complex !== 'UDI'; }); r.noHome = true; }
     var need = r.people.filter(function (p) { return p.hasThumb; }), photos = {}, total = need.length;
     function finish() {
       var html = registerHtml(r, photos);
