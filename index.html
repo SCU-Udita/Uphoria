@@ -3305,12 +3305,14 @@ function drawMatches(holder, sport, getFilter, r) {
     var acts = el('div', { class: 'actions' });
     if (f.canLineupA) add(acts, el('button', { class: 'sec small', onclick: function () { lineupEditor(f, 'A', reload); } }, 'Lineup ' + f.teamAName + (f.lineupA ? ' ✓' : '')));
     if (f.canLineupB) add(acts, el('button', { class: 'sec small', onclick: function () { lineupEditor(f, 'B', reload); } }, 'Lineup ' + f.teamBName + (f.lineupB ? ' ✓' : '')));
-    if (f.canScore && (!f.final || r.committee) && f.status !== 'Done') add(acts, el('button', { class: 'small', onclick: function () {
+    var isCric = f.sport === 'CRM' || f.sport === 'CRW';
+    if (isCric && f.canScore && (!f.final || r.committee) && f.status !== 'Done') add(acts, el('button', { class: 'small', onclick: function () { quickCricket(f, reload); } }, 'Enter result'));   // cricket: one quick form, no "start match" step
+    else if (f.canScore && (!f.final || r.committee) && f.status !== 'Done') add(acts, el('button', { class: 'small', onclick: function () {
       if (f.status === 'Live') return scoreEditor(f, reload);
-      confirmBox('Start this match?', f.teamAName + ' vs ' + f.teamBName + ' (' + f.matchId + ') will show as "In progress" and its lineups lock.', 'Start match').then(function (y) { if (y) scoreEditor(f, reload); });
+      confirmBox('Start this match?', f.teamAName + ' vs ' + f.teamBName + ' (' + f.matchId + ') will show as "In progress"' + (f.sport === 'CRM' || f.sport === 'CRW' ? '.' : ' and its lineups lock.'), 'Start match').then(function (y) { if (y) scoreEditor(f, reload); });
     } }, f.status === 'Live' ? 'Continue result' : 'Enter result'));
     if (r.committee && f.status === 'Live') add(acts, el('button', { class: 'danger small', onclick: once(function (b) {
-      return confirmBox('Undo start of ' + f.matchId + '?', 'It goes back to not started and the lineups unlock.' + (f.summary ? ' The score saved so far will be removed: ' + f.summary : ''), 'Undo start', true).then(function (y) {
+      return confirmBox('Undo start of ' + f.matchId + '?', 'It goes back to not started' + (f.sport === 'CRM' || f.sport === 'CRW' ? '.' : ' and the lineups unlock.') + (f.summary ? ' The score saved so far will be removed: ' + f.summary : ''), 'Undo start', true).then(function (y) {
         if (y) return busy(b, api('match.unstart', { matchId: f.matchId })).then(done(reload));
       });
     }) }, 'Undo start'));
@@ -3534,6 +3536,59 @@ function scoreEditor(f, reload) {
       add(s, el('div', { class: 'row', style: 'margin-top:12px' },
         el('button', { class: 'sec', onclick: dismiss }, 'Close'), prog, save));
     });
+  });
+}
+
+// Cricket result in one step, for copying the totals from CricHeroes (or the paper sheet): runs, wickets and overs for each
+// side side by side, and who won is worked out as you type. No "start match" step; saving makes the result final.
+function quickCricket(f, reload) {
+  modal(function (s, close) {
+    var A = f.teamAName, B = f.teamBName, pv = f.score || {}, ins = {};
+    function box(side, key, type, ph, label) {
+      var x = (pv[side] || {})[key];
+      var i = el('input', { type: 'text', inputmode: type, value: x === undefined ? '' : x, placeholder: ph, 'aria-label': (side === 'A' ? A : B) + ' ' + label, autocomplete: 'off', oninput: preview });
+      ins[side + key] = i; return i;
+    }
+    var grid = el('div', { style: 'display:grid;grid-template-columns:76px 1fr 1fr;gap:8px;align-items:center;margin:10px 0' },
+      el('span'), el('b', { text: A, style: 'text-align:center' }), el('b', { text: B, style: 'text-align:center' }),
+      el('span', { class: 'muted', text: 'Runs' }), box('A', 'runs', 'numeric', '0', 'runs'), box('B', 'runs', 'numeric', '0', 'runs'),
+      el('span', { class: 'muted', text: 'Wickets' }), box('A', 'wkts', 'numeric', '0', 'wickets'), box('B', 'wkts', 'numeric', '0', 'wickets'),
+      el('span', { class: 'muted', text: 'Overs' }), box('A', 'overs', 'decimal', '7.4', 'overs'), box('B', 'overs', 'decimal', '7.4', 'overs'));
+    var tie = el('select', { onchange: preview }, opt('', 'Pick the super over winner'), opt('A', A + ' won the super over'), opt('B', B + ' won the super over'));
+    if (pv.tieWinner) tie.value = pv.tieWinner;
+    var tieBox = el('div', {}, field('Runs are level', tie));
+    var wo = el('select', { onchange: preview }, opt('', 'No walkover'), opt('A', A + ' wins by walkover'), opt('B', B + ' wins by walkover'));
+    if (pv.walkover) wo.value = pv.walkover;
+    var more = el('details', { style: 'margin:6px 0' }, el('summary', { text: 'Walkover' }), field('Walkover', wo));
+    if (pv.walkover) more.open = true;
+    var line = el('div', { class: 'msg', style: 'margin:8px 0;font-weight:700', 'aria-live': 'polite' });
+    var out = el('div'), save = el('button', {}, 'Save final result');
+    function num(k) { var v = ins[k].value.trim(); return /^\d+$/.test(v) ? Number(v) : null; }
+    function summaryText() {
+      if (wo.value) return (wo.value === 'A' ? A : B) + ' wins by walkover';
+      var ra = num('Aruns'), rb = num('Bruns');
+      tieBox.style.display = ra !== null && ra === rb ? '' : 'none';
+      if (ra === null || rb === null) return '';
+      if (ra === rb) return tie.value ? (tie.value === 'A' ? A : B) + ' won the super over' : 'Scores are level: pick the super over winner';
+      return (ra > rb ? A : B) + ' won by ' + Math.abs(ra - rb) + ' runs';
+    }
+    function preview() { var t = summaryText(); line.textContent = t; line.style.display = t ? '' : 'none'; grid.style.opacity = wo.value ? '.4' : ''; }
+    function getScore() {
+      return { walkover: wo.value, tieWinner: tie.value, A: { runs: ins.Aruns.value.trim(), wkts: ins.Awkts.value.trim(), overs: ins.Aovers.value.trim() }, B: { runs: ins.Bruns.value.trim(), wkts: ins.Bwkts.value.trim(), overs: ins.Bovers.value.trim() } };
+    }
+    save.onclick = once(function () {
+      clear(out);
+      var t = summaryText();
+      return confirmBox('Save the final result?', (t ? t + '. ' : '') + 'Once saved, it is locked. Only the organizing committee can reopen it.', 'Save').then(function (y) {
+        if (!y) return;
+        return busy(save, api('score.save', { matchId: f.matchId, score: getScore() })).then(function (x) {
+          if (!x.ok) add(out, msg('bad', x.error)); else { close(); toast(x.summary); reload(); }
+        });
+      });
+    });
+    add(s, [el('h2', { text: A + ' vs ' + B }), el('p', { class: 'muted', text: f.matchId + ' · ' + f.overs + ' overs a side · copy the totals from CricHeroes' }),
+      grid, tieBox, line, more, out, el('div', { class: 'row', style: 'margin-top:12px' }, el('button', { class: 'sec', onclick: close }, 'Cancel'), save)]);
+    preview();
   });
 }
 
@@ -4607,40 +4662,67 @@ function renderScan() {
 }
 
 // ---------- gate attendee list (branch D)
-// Committee only. Everyone approved to attend as of now, on one printable A4 list for the security
-// guards (a manual backup to the QR scan). Print it, or use the browser's "Save as PDF".
+// Committee only. Everyone approved to attend, one day at a time, with who has entered and when. One request loads all
+// three event days; switching day, status or complex then happens on the phone with no new request. Rows are drawn
+// a few at a time. "Print / Save as PDF" makes the full A4 list for the guards (a manual backup to the QR scan).
 READ_ACTIONS['attendees.list'] = 1; READ_ACTIONS['attendees.photos'] = 1;   // reads: no need to clear the phone's copies
 var ATT_CSS = [
   '.att-view { position:fixed; inset:0; background:#fff; z-index:55; overflow:auto; }',
-  '.att-in { max-width:900px; margin:0 auto; padding:12px 16px 40px; }',
-  '.att-dayblock { border:1px solid var(--line); border-radius:10px; margin:8px 0; padding:0 10px; }',
-  '.att-dayblock summary { cursor:pointer; padding:12px 0; font-weight:700; }',
-  '@media screen { .att-view [hidden] { display:none !important; } .att-table td.att-name::after { content:attr(data-st); display:block; font-size:13px; color:var(--muted); } .att-table td.att-name.in::after { color:var(--brand-text); font-weight:700; } }',
-  '@media screen and (max-width:600px) { .att-table .att-no, .att-table th.att-ty, .att-table td.att-ty { display:none; } .att-table td.att-name { min-width:150px; } .att-table td.att-name::after { white-space:nowrap; } }',
-  '.att-tools { background:#fff; padding:8px 0 10px; border-bottom:1px solid var(--line); margin-bottom:10px; }',
-  '.att-tools .row { display:flex; gap:8px; flex-wrap:wrap; align-items:center; margin:6px 0; }',
-  '.att-tools .choices { grid-template-columns:repeat(auto-fill, minmax(150px, 1fr)); margin:6px 0; }',
-  '.att-photos { display:flex; gap:8px; align-items:center; font-size:14px; }',
+  '.att-in { max-width:640px; margin:0 auto; padding:12px 16px 40px; }',
+  '.att-print { display:none; }',
+  '.att-top { display:flex; gap:8px; align-items:center; margin-bottom:12px; }',
+  '.att-top .grow { flex:1; font-weight:800; font-size:17px; }',
+  '.att-days { display:flex; gap:2px; background:#eef0f4; border-radius:12px; padding:3px; }',
+  '.att-days button { flex:1; background:transparent; color:var(--muted); border:0; border-radius:10px; padding:8px 2px; line-height:1.2; font-weight:600; }',
+  '.att-days button small { display:block; font-weight:400; font-size:12px; }',
+  '.att-days button.on { background:#fff; color:var(--ink); box-shadow:0 0 0 1px var(--line); }',
+  '.att-hl { display:flex; align-items:baseline; gap:8px; margin:14px 0 6px; }',
+  '.att-hl b { font-size:32px; line-height:1; }',
+  '.att-hl span { color:var(--muted); font-size:14px; }',
+  '.att-bar { height:7px; background:#eef0f4; border-radius:4px; overflow:hidden; }',
+  '.att-bar i { display:block; height:100%; background:var(--brand); }',
+  '.att-chips { display:flex; flex-wrap:wrap; gap:6px; margin:10px 0 4px; font-size:13px; }',
+  '.att-chips span { background:#eef0f4; border-radius:99px; padding:3px 10px; }',
+  '.att-fine { font-size:12px; color:var(--muted); margin:4px 0; }',
+  '.att-pill { border-radius:99px; margin:6px 0; }',
+  '.att-st { display:flex; gap:2px; background:#eef0f4; border-radius:12px; padding:3px; margin:12px 0 10px; }',
+  '.att-st button { flex:1; background:transparent; color:var(--muted); border:0; border-radius:10px; padding:9px 2px; font-weight:600; }',
+  '.att-st button.on { background:#fff; color:var(--ink); box-shadow:0 0 0 1px var(--line); }',
+  '.att-cxh { display:flex; justify-content:space-between; align-items:center; font-size:13px; color:var(--muted); margin:12px 0 2px; }',
+  '.att-cxh button { padding:2px 10px; min-height:0; font-size:13px; }',
+  '.att-cx { display:block; width:100%; text-align:left; background:transparent; color:var(--ink); border:0; border-top:1px solid var(--line); border-radius:0; padding:9px 6px; min-height:0; font-weight:400; }',
+  '.att-cx .h { display:flex; justify-content:space-between; gap:8px; font-size:15px; margin-bottom:5px; }',
+  '.att-cx .h span { color:var(--muted); font-size:13px; white-space:nowrap; }',
+  '.att-cx.on { background:var(--brand-soft); box-shadow:inset 3px 0 0 var(--brand); }',
+  '.att-cx.on .h b { color:var(--brand-text); }',
+  '.att-find { margin:12px 0 4px; }',
+  '.att-row { display:flex; gap:10px; align-items:center; padding:9px 0; border-top:1px solid var(--line); }',
+  '.att-n { flex:1; min-width:0; }',
+  '.att-n b { display:block; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }',
+  '.att-n small { color:var(--muted); font-size:13px; }',
+  '.att-t { text-align:right; font-size:14px; color:var(--muted); white-space:nowrap; }',
+  '.att-row.in .att-t { color:var(--brand-text); font-weight:700; }',
+  '.att-ph { width:36px; height:48px; flex:none; background:#eef0f4; border-radius:4px; overflow:hidden; }',
+  '.att-ph img { width:36px; height:48px; object-fit:cover; display:block; }',
+  '.att-more { width:100%; margin-top:10px; }',
+  '.att-photos { display:flex; gap:8px; align-items:center; font-size:14px; margin:10px 0; }',
   '.att-photos input { width:20px; height:20px; min-height:0; }',
-  '.att-table { font-size:13px; }',
-  '.att-table th.att-title { text-transform:none; letter-spacing:0; font-size:15px; color:#000; border-bottom:2px solid #000; padding:6px 0; }',
+  '.att-table { font-size:13px; width:100%; border-collapse:collapse; }',
+  '.att-table th.att-title { text-transform:none; letter-spacing:0; font-size:15px; color:#000; border-bottom:2px solid #000; padding:6px 0; text-align:left; }',
   '.att-table th.att-title small { display:block; font-weight:400; font-size:12px; color:#333; margin-top:2px; }',
   '.att-table td.att-no, .att-table th.att-no { width:34px; text-align:right; color:var(--muted); }',
   '.att-table td.att-ph { width:44px; padding:2px 6px; }',
-  '.att-table td.att-ph img { width:36px; height:48px; object-fit:cover; border-radius:4px; display:block; }',
   '.att-table td.att-id { width:70px; font-weight:700; }',
   '.att-table tr { break-inside:avoid; }',
-  '@media print { .att-table a.callnum { text-decoration:none; padding:0; } }',
   '.att-foot { display:none; }',
-  '.att-sum { display:flex; flex-wrap:wrap; gap:4px 14px; font-size:13px; margin:4px 0 10px; }',
   '@media print {',
   '  @page { size:A4; margin:12mm 10mm 16mm; }',
   '  body > *:not(.att-view) { display:none !important; }',
   '  .att-view { position:static; overflow:visible; }',
   '  .att-in { max-width:none; padding:0; }',
-  '  .att-tools, .att-pill, .att-find { display:none !important; }',
-  '  .att-dayblock { display:block !important; border:0; padding:0; }',
-  '  .att-table tr[hidden] { display:table-row !important; }',
+  '  .att-screen { display:none !important; }',
+  '  .att-print { display:block; }',
+  '  .att-table a.callnum { text-decoration:none; padding:0; }',
   '  .att-table { font-size:11pt; }',
   '  .att-table thead { display:table-header-group; }',
   '  .att-table th, .att-table td { border-bottom:1px solid #999; padding:4px 5px; color:#000; }',
@@ -4650,166 +4732,168 @@ var ATT_CSS = [
 
 function attendeeCard() {
   return el('div', { class: 'card' }, el('h2', { text: 'Attendee list and gate log' }),
-    el('p', { class: 'hint', text: 'Pick a day: everyone who could enter that day (approved QR holders), who has entered and when, and the day\'s headcount. Print it or save it as a PDF. Also a manual backup for the guards if the QR scan is not possible.' }),
+    el('p', { class: 'hint', text: 'Pick a day: who has entered and when, the day\'s headcount, and each complex at a glance. Print it or save it as a PDF. Also a manual backup for the guards if the QR scan is not possible.' }),
     el('button', { class: 'full', onclick: function () { attendeeView(); } }, 'Open attendee list'));
 }
 
 function attendeeView() {
   if (!$('att-css')) { var st = el('style', { id: 'att-css' }); st.textContent = ATT_CSS; document.head.appendChild(st); }
-  var data = null, sets = [], opened = {}, pick = '', photos = {}, wantPhotos = false, loading = false, day = '', show = 'all', addHome = false;
-  delete FIND.att;
-  var searchSlot, filters;
+  var data = null, day = '', show = 'all', pick = '', limit = 8, photos = {}, wantPhotos = false, addHome = false, loading = false, q = '';
+  var PAGE_ROWS = 8;
+  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+  function dayDate(d) { return new Date(d + 'T00:00:00'); }
+  function dayLabel(d) { var t = dayDate(d); return isNaN(t) ? d : DOW[t.getDay()] + ' ' + t.getDate() + ' ' + MON[t.getMonth()]; }
+  function hourLabel(h) { return time12(h + ':00').replace(':00', ''); }
+  function todayIso() { var n = new Date(); return n.getFullYear() + '-' + ('0' + (n.getMonth() + 1)).slice(-2) + '-' + ('0' + n.getDate()).slice(-2); }
+
   var close = function () { document.removeEventListener('keydown', onKey); if (view.parentNode) view.parentNode.removeChild(view); };
   function onKey(e) { if (e.key === 'Escape' && !topModal()) close(); }
-  var tools = el('div', { class: 'att-tools' });
-  var out = el('div');
-  var view = el('div', { class: 'att-view', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Attendee list' }, el('div', { class: 'att-in' }, tools, out));
+  var btnRefresh = el('button', { class: 'sec small', onclick: function () { load(); } }, 'Refresh');
+  var btnPrint = el('button', { class: 'small', disabled: true, onclick: function () { printNow(); } }, 'Print / Save as PDF');
+  var top = el('div', { class: 'att-top' }, el('button', { class: 'sec small', onclick: close }, 'Close'), el('span', { class: 'grow' }), btnRefresh, btnPrint);
+  var body = el('div'), printBox = el('div', { class: 'att-print' }), listBox = el('div');
+  var qIn = findInput('Search the list', function () { q = qIn.value; limit = PAGE_ROWS; paintList(); });
+  var view = el('div', { class: 'att-view', role: 'dialog', 'aria-modal': 'true', 'aria-label': 'Attendee list' }, el('div', { class: 'att-in' }, el('div', { class: 'att-screen' }, top, body), printBox));
   document.body.appendChild(view);
   document.addEventListener('keydown', onKey);
 
-  function shown() { return data.people.filter(function (p) { return (!pick || p.complex === pick) && (show === 'all' || (show === 'in') === !!p.enteredAt) && !(show === 'out' && p.assumed); }); }   // Udita is assumed present: never "not entered"
-  var MON = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'], DOW = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
-  function dayLabel(d) { var t = new Date(d + 'T00:00:00'); return isNaN(t) ? d : DOW[t.getDay()] + ' ' + t.getDate() + ' ' + MON[t.getMonth()]; }
-  function hourLabel(h) { return time12(h + ':00').replace(':00', ''); }
+  // ---- who counts on the chosen day
+  function eligible(p) { return !p.from || p.from <= day; }   // approved by the end of that day
+  function ent(p) { return p.e[day] || null; }
+  function pool() { return data.people.filter(eligible); }
+  function filtered() {   // everything except the search box
+    return pool().filter(function (p) { return (!pick || p.complex === pick) && (show === 'all' || (show === 'in') === !!ent(p)) && !(show === 'out' && p.assumed); });   // Udita is assumed present: never "not entered"
+  }
+  function visible() { return filtered().filter(function (p) { return !q.trim() || nameMatch(q, p.name, p.mobile); }); }
 
   function load() {
-    loading = true; clear(out); add(out, el('div', { class: 'spin', text: 'Loading the latest list…' })); paintTools();
-    api('attendees.list', { day: day }).then(function (r) {
-      loading = false;
+    loading = true; btnRefresh.disabled = true; btnPrint.disabled = true; clear(body); add(body, el('div', { class: 'spin', text: 'Loading the latest list…' }));
+    api('attendees.list', { day: 'all' }).then(function (r) {
+      loading = false; btnRefresh.disabled = false;
       if (!document.body.contains(view)) return;
-      if (!r.ok) { clear(out); add(out, msg('bad', r.error)); paintTools(); return; }
-      // All days: the pickers use the latest day's totals (the most people).
-      if (r.all) { data = r.all[r.all.length - 1]; sets = r.all; } else { data = r; sets = [r]; day = r.day; }
-      photos = {}; paint();
+      if (!r.ok) { clear(body); add(body, msg('bad', r.error)); return; }
+      data = r; photos = {};
+      if (!day || r.days.indexOf(day) < 0) { var t = todayIso(); day = r.days.indexOf(t) >= 0 ? t : t < r.days[0] ? r.days[0] : r.days[r.days.length - 1]; }
+      btnPrint.disabled = false; paint();
     });
   }
 
-  function paintTools() {
-    clear(tools);
-    var team = chooser('att-cx', function (v) { pick = v; paint(); });
-    var items = [{ value: '', label: 'All complexes', sub: data ? data.total + ' people' : '' }];
-    if (data) data.byComplex.forEach(function (c) { items.push({ value: c.code, label: c.name, sub: c.total + ' people', team: c.code }); });
-    team.set(items, pick);
-    var days = chooser('att-day', function (v) { day = v; load(); });
-    days.set((data ? [{ value: 'all', label: 'All days' }] : []).concat((data ? data.days : []).map(function (d) { return { value: d, label: dayLabel(d) }; })), day);
-    var showSel = chooser('att-show', function (v) { show = v; paint(); });
-    showSel.set([{ value: 'all', label: 'Everyone' }, { value: 'in', label: 'Entered' }, { value: 'out', label: 'Not entered' }], show);
-    searchSlot = el('div'); filters = el('div');
-    add(tools, [
-      el('div', { class: 'row' },
-        el('button', { class: 'sec small', onclick: close }, 'Close'),
-        el('button', { class: 'sec small', disabled: loading, onclick: load }, 'Refresh'),
-        el('button', { class: 'small', disabled: loading || !data, onclick: function () { Array.prototype.forEach.call(out.querySelectorAll('details'), function (d) { d.open = true; }); window.print(); } }, 'Print / Save as PDF')), searchSlot, filters
-    ]);
-    add(filters, [
-      data ? days.node : null,
-      data ? showSel.node : null,
-      data ? team.node : null,
-      data ? el('label', { class: 'att-photos' }, el('input', { type: 'checkbox', checked: wantPhotos, onchange: function (e) { wantPhotos = e.target.checked; paint(); } }), 'Include photos (small thumbnails, where available)') : null
-    ]);
+  // ---- the screen: day tabs, headline, status, complex bars, search, list
+  function paint() {
+    clear(body);
+    var stt = data.stats[day], k = stt.byKind, hp = stt.homePlayers || 0, plus = addHome ? hp : 0;
+    var total = stt.expected + plus, did = stt.admitted + plus, pc = total ? Math.round(did / total * 100) : 0;
+    var days = el('div', { class: 'att-days', role: 'group', 'aria-label': 'Day' }, data.days.map(function (d) {
+      var s = data.stats[d];
+      return el('button', { type: 'button', 'data-day': d, class: d === day ? 'on' : '', 'aria-pressed': String(d === day), onclick: function () { day = d; limit = PAGE_ROWS; paint(); } },
+        DOW[dayDate(d).getDay()], el('small', { text: dayDate(d).getDate() + ' ' + MON[dayDate(d).getMonth()] + ' · ' + (s.admitted + (addHome ? s.homePlayers || 0 : 0)) }));
+    }));
+    var headline = el('div', { class: 'att-hl' }, el('b', { text: String(did) }), el('span', { text: 'of ' + total + ' have entered (' + pc + '%)' }));
+    var chips = el('div', { class: 'att-chips' }, el('span', { text: (k.Player + plus) + ' players' }), el('span', { text: k.Spectator + ' spectators' }), el('span', { text: k.Guest + ' guests' }), el('span', { text: stt.notYet + ' not yet' }));
+    var fine = el('div', { class: 'att-fine', text: 'Distinct mobiles: ' + stt.uniqueMobiles + (stt.byHour.length ? ' · By hour: ' + stt.byHour.map(function (h) { return hourLabel(h.hour) + ' ' + h.n; }).join(', ') : '') });
+    var pill = hp ? el('button', { type: 'button', class: 'sec small att-pill', 'aria-pressed': String(addHome), style: addHome ? 'background:var(--brand);color:#fff' : '',
+      onclick: function () { addHome = !addHome; paint(); } }, (addHome ? '✓ ' : '＋ ') + data.home.name + ' playing members (' + hp + ')') : null;
+    var pillNote = addHome && hp ? el('div', { class: 'att-fine att-home-note', text: 'Includes ' + hp + ' ' + data.home.name + ' players, assumed present.' }) : null;
+    var seg = el('div', { class: 'att-st', id: 'att-show', role: 'group', 'aria-label': 'Who' }, [['all', 'Everyone'], ['in', 'Entered'], ['out', 'Not yet']].map(function (x) {
+      return el('button', { type: 'button', 'data-value': x[0], class: show === x[0] ? 'on' : '', 'aria-pressed': String(show === x[0]), onclick: function () { show = x[0]; limit = PAGE_ROWS; paint(); } }, x[1]);
+    }));
+    add(body, [days, headline, el('div', { class: 'att-bar' }, el('i', { style: 'width:' + pc + '%' })), chips, fine, pill, pillNote, seg, complexBars(),
+      el('div', { class: 'att-find' }, qIn), listBox,
+      el('label', { class: 'att-photos' }, el('input', { type: 'checkbox', checked: wantPhotos, onchange: function (e) { wantPhotos = e.target.checked; paintList(); } }), 'Show photos (small thumbnails, where available)'),
+      (data.pending.players + data.pending.spectators) ? el('p', { class: 'hint', text: 'Not on this list yet, still waiting for approval: ' + data.pending.players + ' players, ' + data.pending.spectators + ' spectators.' }) : null,
+      el('div', { class: 'att-fine', text: 'Generated ' + data.generatedAt })]);
+    paintList();
   }
 
-  // One day's totals and table. data is that day's answer while it is being drawn.
-  function dayParts() {
-    var list = shown();
-    var cols = wantPhotos ? 8 : 7;
-    var cname = pick ? complexName(pick) : 'All complexes';
-    var head = el('th', { class: 'att-title', colspan: String(cols) }, 'Uphoria 2026: gate attendee list, ' + dayLabel(data.day),
+  // One bar per complex for the chosen day. Tap one to list just that complex; tap it again to clear.
+  function complexBars() {
+    var by = {}, order = [];
+    pool().forEach(function (p) { var c = by[p.complex]; if (!c) { c = by[p.complex] = { code: p.complex, name: p.complexName, n: 0, in: 0, home: !!p.assumed }; order.push(c); } c.n++; if (ent(p)) c.in++; });
+    order.sort(function (a, b) { return a.name.toLowerCase() < b.name.toLowerCase() ? -1 : a.name.toLowerCase() > b.name.toLowerCase() ? 1 : 0; });
+    var head = el('div', { class: 'att-cxh' }, el('span', { text: 'By complex' }), pick ? el('button', { type: 'button', class: 'sec small', onclick: function () { pick = ''; limit = PAGE_ROWS; paint(); } }, 'Show all') : null);
+    return el('div', {}, head, order.map(function (c) {
+      var on = pick === c.code;
+      return el('button', { type: 'button', class: 'att-cx' + (on ? ' on' : ''), 'data-code': c.code, 'aria-pressed': String(on), onclick: function () { pick = on ? '' : c.code; limit = PAGE_ROWS; paint(); } },
+        el('div', { class: 'h' }, el('b', { text: c.name, style: 'font-weight:600' }), el('span', { text: c.home ? c.n + ' · assumed present' : c.in + ' of ' + c.n })),
+        el('div', { class: 'att-bar' }, el('i', { style: 'width:' + (c.home ? 100 : c.n ? Math.round(c.in / c.n * 100) : 0) + '%' + (c.home ? ';background:#c9ced8' : '') })));
+    }));
+  }
+
+  function rowFor(p) {
+    var en = ent(p), sub = p.complexName + ' · ' + (p.isGuest ? 'Guest of ' + p.guestOf : p.type) + (p.idVerified ? ' · ✓ ID checked' : '') + ' ';
+    return el('div', { class: 'att-row' + (en ? ' in' : '') },
+      wantPhotos ? el('div', { class: 'att-ph', 'data-k': p.kind + ':' + p.id }) : null,
+      el('div', { class: 'att-n' }, el('b', { text: p.name }), el('small', {}, sub, p.mobile ? telLink(p.mobile, { class: 'callnum', text: String(p.mobile), 'aria-label': 'Call ' + p.name + ' on ' + p.mobile }) : null)),
+      el('div', { class: 'att-t' }, en ? '✓ ' + time12(en.t) + (en.via === 'PIN' ? ' (PIN)' : '') : p.assumed ? 'Resident' : 'Not yet'));
+  }
+
+  function paintList() {
+    clear(listBox);
+    var list = visible(), cname = pick ? complexName(pick) : 'All complexes';
+    add(listBox, el('div', { class: 'att-fine att-count', text: dayLabel(day) + ' · ' + cname + ' · ' + list.length + ' ' + (list.length === 1 ? 'person' : 'people') }));
+    list.slice(0, limit).forEach(function (p) { add(listBox, rowFor(p)); });
+    if (!list.length) add(listBox, el('p', { class: 'muted', text: q.trim() ? 'No one matches. Check the day, complex and Entered choices.' : 'Nobody to show.' }));
+    if (list.length > limit) add(listBox, el('button', { type: 'button', class: 'sec att-more', onclick: function () { limit += 40; paintList(); } }, 'Show ' + Math.min(40, list.length - limit) + ' more (' + (list.length - limit) + ' left)'));
+    if (wantPhotos) ensurePhotos(list.slice(0, limit), showPhotos);
+  }
+
+  // ---- thumbnails: fetched a few at a time, only for the rows on screen (or on the printout), and only when asked for
+  function showPhotos(root) {
+    Array.prototype.forEach.call((root || view).querySelectorAll('.att-ph[data-k]'), function (td) {
+      var k = td.getAttribute('data-k');
+      if (photos[k] && !td.firstChild) add(td, el('img', { src: photos[k], alt: '' }));
+    });
+  }
+  function ensurePhotos(list, done) {
+    var todo = list.filter(function (p) { return p.hasThumb && !photos[p.kind + ':' + p.id]; });
+    done();
+    (function next() {
+      if (!wantPhotos || !todo.length || !document.body.contains(view)) { if (!todo.length) done(); return; }
+      var batch = todo.splice(0, 25);
+      api('attendees.photos', { items: batch.map(function (p) { return { kind: p.kind, id: p.id }; }) }).then(function (r) {
+        if (r.ok) { Object.keys(r.photos).forEach(function (k) { photos[k] = r.photos[k]; }); done(); }
+        next();
+      });
+    })();
+  }
+
+  // ---- the printout: the whole filtered list for the day (the search box only narrows the screen)
+  function printNow() {
+    var list = filtered();
+    function go() { buildPrint(list); window.print(); }
+    if (wantPhotos) ensurePhotos(list, function () {}); // starts fetching; printing waits below
+    if (!wantPhotos) return go();
+    var tries = 0;
+    (function wait() {
+      var missing = list.some(function (p) { return p.hasThumb && !photos[p.kind + ':' + p.id]; });
+      if (!missing || ++tries > 120 || !document.body.contains(view)) return go();
+      setTimeout(wait, 250);
+    })();
+  }
+  function buildPrint(list) {
+    var cols = wantPhotos ? 8 : 7, cname = pick ? complexName(pick) : 'All complexes';
+    var head = el('th', { class: 'att-title', colspan: String(cols) }, 'Uphoria 2026: gate attendee list, ' + dayLabel(day),
       el('small', { text: cname + (show === 'all' ? '' : show === 'in' ? ' · entered' : ' · not entered') + ' · ' + list.length + ' ' + (list.length === 1 ? 'person' : 'people') + ' · generated ' + data.generatedAt }));
     var rows = list.map(function (p, i) {
-      return findable(el('tr', {},
+      var en = ent(p);
+      return el('tr', {},
         el('td', { class: 'att-no', text: String(i + 1) }),
         wantPhotos ? el('td', { class: 'att-ph', 'data-k': p.kind + ':' + p.id }) : null,
-        el('td', { class: 'att-name' + (p.enteredAt ? ' in' : ''), 'data-st': p.enteredAt ? '✓ Entered ' + time12(p.enteredAt) : p.assumed ? 'Resident' : 'Not entered' }, p.name, p.isGuest ? el('div', { class: 'muted', style: 'font-size:12px', text: 'Guest of ' + p.guestOf }) : null),
+        el('td', { class: 'att-name' + (en ? ' in' : '') }, p.name, p.isGuest ? el('div', { style: 'font-size:12px', text: 'Guest of ' + p.guestOf }) : null),
         el('td', { class: 'att-ty', text: p.type }),
         el('td', { text: p.complexName }),
-        el('td', {}, p.mobile ? telLink(p.mobile, { class: 'callnum', text: String(p.mobile), 'aria-label': 'Call ' + p.name + ' on ' + p.mobile }) : null),
+        el('td', {}, p.mobile ? telLink(p.mobile, { class: 'callnum', text: String(p.mobile) }) : null),
         el('td', { class: 'att-id', text: p.idVerified ? '✓ Yes' : '' }),
-        el('td', { class: 'att-in-t', text: p.enteredAt ? time12(p.enteredAt) + (p.via === 'PIN' ? ' (PIN)' : '') : p.assumed ? 'Resident' : '' })), p.name, p.mobile);
+        el('td', { class: 'att-in-t', text: en ? time12(en.t) + (en.via === 'PIN' ? ' (PIN)' : '') : p.assumed ? 'Resident' : '' }));
     });
     var tbl = el('table', { class: 'att-table' },
       el('thead', {}, el('tr', {}, head), el('tr', {},
         el('th', { class: 'att-no', text: '#' }), wantPhotos ? el('th', { text: 'Photo' }) : null, el('th', { text: 'Name' }), el('th', { class: 'att-ty', text: 'Type' }),
         el('th', { text: 'Complex' }), el('th', { text: 'Mobile' }), el('th', { text: 'ID checked' }), el('th', { text: 'Entered' }))),
       el('tbody', {}, rows));
-    var st = data.stats, k = st.byKind;
-    // Udita people live here: they are left out of the headcount, and the pill adds the approved Udita players back as present.
-    var hp = data.home ? data.home.players : 0, plus = addHome ? hp : 0;
-    var day1 = el('div', { class: 'att-sum att-day', style: 'font-weight:700;font-size:14px;align-items:center' },
-      el('span', { text: 'Could enter: ' + (st.expected + plus) }), el('span', { text: 'Entered: ' + (st.admitted + plus) }), el('span', { text: 'Not entered: ' + st.notYet }),
-      hp ? el('button', { type: 'button', class: 'sec small att-pill', 'aria-pressed': String(addHome), style: 'border-radius:99px' + (addHome ? ';background:var(--brand);color:#fff' : ''),
-        onclick: function () { addHome = !addHome; paint(); } }, (addHome ? '✓ ' : '＋ ') + data.home.name + ' playing members (' + hp + ')') : null,
-      addHome && hp ? el('span', { class: 'att-home-note', style: 'font-weight:400', text: 'Includes ' + hp + ' ' + data.home.name + ' players, assumed present.' }) : null);
-    var day2 = el('div', { class: 'att-sum' },
-      el('span', { text: 'Entered by type: ' + (k.Player + plus) + ' players, ' + k.Spectator + ' spectators, ' + k.Guest + ' guests' }),
-      el('span', { text: 'Distinct mobiles: ' + st.uniqueMobiles }),
-      st.byHour.length ? el('span', { text: 'By hour: ' + st.byHour.map(function (h) { return hourLabel(h.hour) + ' ' + h.n; }).join(', ') }) : null);
-    var sum = el('div', { class: 'att-sum' }, data.byComplex.filter(function (c) { return !pick || c.code === pick; }).map(function (c) {
-      return el('span', { text: c.name + ': ' + c.players + ' players, ' + c.spectators + ' spectators, ' + (data.home && c.code === data.home.code ? 'assumed present' : c.entered + ' entered') });
-    }));
-    return { list: list, sums: [day1, day2, sum], head: dayLabel(data.day) + ' · ' + (st.admitted + plus) + ' of ' + (st.expected + plus) + ' entered',
-      rows: [list.length ? el('div', { style: 'overflow-x:auto' }, tbl) : el('p', { class: 'muted', text: 'Nobody to show.' }),
-        (data.pending.players + data.pending.spectators) ? el('p', { class: 'hint', text: 'Not on this list yet, still waiting for approval: ' + data.pending.players + ' players, ' + data.pending.spectators + ' spectators.' }) : null] };
-  }
-
-  function paint() {
-    paintTools(); clear(out);
-    var keep = data, all = day === 'all', sums = [], blocks = [], people = [];
-    var holder = el('div');
-    sets.forEach(function (set) {
-      data = set;
-      var d = dayParts();
-      people = people.concat(d.list.filter(function (p) { return !people.some(function (q) { return q.id === p.id; }); }));
-      sums = sums.concat(d.sums);
-      if (!all) { add(holder, d.sums.concat(d.rows)); return; }
-      var box = el('details', { class: 'att-dayblock', open: !!opened[set.day] }, el('summary', { text: d.head }), d.sums.concat(d.rows));
-      box.addEventListener('toggle', function () { if (!searching) opened[set.day] = box.open; });
-      blocks.push({ box: box, day: set.day });
-      add(holder, box);
-    });
-    data = keep;
-    // The search only narrows what is on screen; printing still gives the whole list. While searching, the totals
-    // make way for the matches, and in All days every day with a match is opened.
-    var searching = false;
-    var find = findBox(holder, 'att', { none: 'No one matches. Check the day, complex and Entered choices.', after: function (q) {
-      searching = !!q; filters.hidden = !!q;   // the pickers step aside so the matches sit right under the box
-      sums.forEach(function (n) { n.hidden = !!q; });
-      blocks.forEach(function (x) {
-        var hit = !!x.box.querySelector('tr[data-find]:not([hidden])');
-        x.box.hidden = !!q && !hit; x.box.open = q ? hit : !!opened[x.day];
-      });
-    } });
-    find.node.className = 'att-find';
-    function setAll(v) { blocks.forEach(function (x) { opened[x.day] = v; x.box.open = v; }); }
-    add(searchSlot, find.node);
-    add(out, [
-      all ? el('div', { class: 'att-find' }, el('div', { class: 'row', style: 'display:flex;gap:8px' },
-        el('button', { type: 'button', class: 'sec small', onclick: function () { setAll(true); } }, 'Expand all'),
-        el('button', { type: 'button', class: 'sec small', onclick: function () { setAll(false); } }, 'Collapse all'))) : null,
-      holder,
-      el('div', { class: 'att-foot', text: 'For gate use only. Please do not forward. · Generated ' + data.generatedAt })]);
-    find.run();
-    if (wantPhotos) fillPhotos(people);
-  }
-
-  // Thumbnails are fetched a few at a time, only for the people on screen, and only when asked for.
-  function fillPhotos(list) {
-    function show() {
-      Array.prototype.forEach.call(out.querySelectorAll('td.att-ph'), function (td) {
-        var k = td.getAttribute('data-k');
-        if (photos[k] && !td.firstChild) add(td, el('img', { src: photos[k], alt: '' }));
-      });
-    }
-    var todo = list.filter(function (p) { return p.hasThumb && !photos[p.kind + ':' + p.id]; });
-    show();
-    (function next() {
-      if (!wantPhotos || !todo.length || !document.body.contains(view)) return;
-      var batch = todo.splice(0, 25);
-      api('attendees.photos', { items: batch.map(function (p) { return { kind: p.kind, id: p.id }; }) }).then(function (r) {
-        if (r.ok) { Object.keys(r.photos).forEach(function (k) { photos[k] = r.photos[k]; }); show(); }
-        next();
-      });
-    })();
+    clear(printBox);
+    add(printBox, [tbl, el('div', { class: 'att-foot', text: 'For gate use only. Please do not forward. · Generated ' + data.generatedAt })]);
+    showPhotos(printBox);
   }
 
   load();
