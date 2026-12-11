@@ -2389,7 +2389,7 @@ function drinksTab(body) {
       r.people.forEach(function (p) {
         add(card, findable(el('div', { class: 'item' }, el('div', { class: 'grow' }, el('div', { class: 'name', text: p.name }),
             el('div', { class: 'sub', text: p.mobile + ' · ' + drinkWhen(p.at) })),
-          r.committee ? el('button', { class: 'sec small', onclick: once(function (b) {
+          r.canReset ? el('button', { class: 'sec small', onclick: once(function (b) {
             return confirmBox('Reset ' + p.name + '?', 'Only for a mistake or a test. This number will be able to claim a drink again.', 'Reset', true).then(function (y) {
               if (y) return busy(b, api('drink.reset', { id: p.id })).then(done(function () { return load(); }));
             });
