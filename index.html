@@ -1366,7 +1366,7 @@ var RC = 'eu_rc1:', PH = 'eu_ph1:', RC_SEQ = 0, RC_BUSY = 0, RC_GEN = 0, PHOTO_M
 // (They are still checked with the server each time their screen opens.)
 var RC_KEEP = { 'cfg2': 1, 'me': 1 };
 var READ_ACTIONS = { 'notices.get': 1, 'me': 1, 'squad.list': 1, 'photo.get': 1, 'id.get': 1, 'id.queue': 1, 'fixtures.list': 1, 'lineup.get': 1, 'users.list': 1, 'log.list': 1, 'settings.get': 1, 'awards.get': 1, 'contacts.list': 1 };
-READ_ACTIONS['drink.find'] = 1; READ_ACTIONS['drink.list'] = 1; READ_ACTIONS['spec.list'] = 1; READ_ACTIONS['spec.photo.get'] = 1;
+READ_ACTIONS['drink.list'] = 1; READ_ACTIONS['spec.list'] = 1; READ_ACTIONS['spec.photo.get'] = 1;
 function rcGet(k) { try { var v = store(RC + k); return v ? JSON.parse(v) : null; } catch (e) { return null; } }
 function rcPut(k, v) {
   var s = JSON.stringify({ t: Date.now(), d: v });
@@ -2298,8 +2298,8 @@ function fizzShow(ac, logoSrc, onDone) {
     if (t > 1.7) {
       x.globalAlpha = Math.min(1, (t - 1.7) * 2.5); x.textAlign = 'center'; x.fillStyle = '#fff';
       x.shadowColor = 'rgba(0,0,0,.55)'; x.shadowBlur = 8;
-      x.font = '900 ' + Math.round(46 * u) + 'px system-ui, Arial'; x.fillText('Cheers!', W / 2, H * 0.11);
-      x.font = '700 ' + Math.round(17 * u) + 'px system-ui, Arial'; x.fillText('Collect your drink at the ground', W / 2, H * 0.11 + 30 * u);
+      x.font = '900 ' + Math.round(34 * u) + 'px system-ui, Arial'; x.fillText('Congratulations!', W / 2, H * 0.11);
+      x.font = '700 ' + Math.round(17 * u) + 'px system-ui, Arial'; x.fillText('Take your free drink', W / 2, H * 0.11 + 30 * u);
       x.font = '400 ' + Math.round(12 * u) + 'px system-ui, Arial'; x.fillText('Tap to continue', W / 2, H - 14);
       x.shadowBlur = 0; x.globalAlpha = 1;
     }
@@ -2330,105 +2330,76 @@ function drinkPage() {
     function quiet() { if (sound) sound.close(); }
     busy(submit, call('drinkRegister', data)).then(function (r) {
       if (!r.ok) { quiet(); add(out, msg('bad', r.error)); out.scrollIntoView({ block: 'center' }); return; }
-      drinkDone(root, r, data.mobile);
-      if (r.given || calm) quiet(); else fizzShow(sound, CAMPA_IMG);
+      drinkDone(root, r, photo);
+      if (r.already || calm) quiet(); else fizzShow(sound, CAMPA_IMG);   // no bottle for a second try
     });
   } },
     campaLogo(),
     el('h2', { text: 'Complimentary drink' }),
-    el('p', { class: 'muted', text: 'For Udita residents. One drink per person for the whole event. Collect it at the ground and show your Udita ID.' }),
+    el('p', { class: 'muted', text: 'For Udita residents. One drink per mobile number for the whole event. Sign up at the drink counter and show your Udita ID.' }),
     el('label', { for: 'd-name' }, '1. Full name'), name,
-    el('label', { for: 'd-mobile' }, '2. Mobile number ', el('span', { class: 'hint', text: '(children without a phone: use a parent\'s number)' })), mobile,
+    el('label', { for: 'd-mobile' }, '2. Mobile number ', el('span', { class: 'hint', text: '(one drink per number)' })), mobile,
     el('label', {}, '3. Your photo ', el('span', { class: 'hint', text: '(face clearly visible)' })),
     photoPicker(function (d, t) { photo = d; thumb = t || ''; clear(out); }),
-    el('label', { class: 'check', for: 'd-consent' }, consent, el('span', { text: 'I agree that SCU and the organizers may store my name, mobile and photograph to hand out one complimentary drink per person. The photograph is deleted 90 days after the event. For a child, I give this consent as the parent or guardian.' })),
+    el('label', { class: 'check', for: 'd-consent' }, consent, el('span', { text: 'I agree that SCU and the organizers may store my name, mobile and photograph to hand out one complimentary drink per mobile number. The photograph is deleted 90 days after the event. For a child, I give this consent as the parent or guardian.' })),
     out, submit));
   window.scrollTo(0, 0);
 }
-function drinkDone(root, r, mobile) {
+// "9:05 am, 11 Dec" from the server's "2026-12-11 09:05:00".
+function drinkWhen(at) { return time12(at.slice(11, 16)) + ', ' + Number(at.slice(8, 10)) + ' Dec'; }
+function drinkDone(root, r, photo) {
   clear(root);
-  add(root, el('div', { class: 'card' },
-    campaLogo(),
-    el('h2', { text: r.given ? 'Already collected' : r.already ? 'You are already signed up' : 'You are signed up!' }),
-    el('p', {}, el('b', { text: r.name })),
-    r.given ? msg('warn', 'This drink was collected on ' + r.givenAt + '. It is one per person for the whole event.') :
-      [el('div', { class: 'muted', text: 'At the counter, tell them this mobile number' }), el('div', { class: 'idbox', text: mobile }),
-       msg('good', 'Come to the ground and show your Udita ID to collect your drink.')],
-    el('button', { class: 'sec full', onclick: drinkPage }, 'Sign up another person')));
+  if (r.already) {
+    add(root, el('div', { class: 'card', style: 'text-align:center;background:#fff4d6;border:2px solid #e8a200;color:#5c3d00' },
+      el('div', { style: 'font-size:56px;line-height:1.2', 'aria-hidden': 'true' }, '😊'),
+      el('h2', { text: 'Hope you enjoyed your drink!', style: 'border:0;padding:0;color:#5c3d00' }),
+      el('p', { text: 'This mobile number already had its free drink at ' + drinkWhen(r.givenAt) + '. It is one per number for the whole event.' }),
+      el('button', { class: 'sec full', onclick: drinkPage }, 'Back')));
+  } else {
+    // A running clock and the person's own photo, so a saved screenshot is easy to spot at the counter.
+    var clock = el('div', { class: 'idbox', style: 'text-align:center' });
+    var tick = function () { clock.textContent = new Date().toLocaleTimeString('en-IN', { timeZone: 'Asia/Kolkata' }); };
+    tick();
+    var timer = setInterval(function () { if (!document.body.contains(clock)) clearInterval(timer); else tick(); }, 1000);
+    add(root, el('div', { class: 'card', style: 'text-align:center' },
+      campaLogo(),
+      el('h2', { text: 'Congratulations!', style: 'border:0;padding:0' }),
+      el('p', {}, el('b', { text: 'Take your free drink.' })),
+      el('img', { class: 'preview', src: photo, alt: 'Your photo', style: 'margin:10px auto' }),
+      el('p', {}, el('b', { text: r.name })),
+      clock,
+      el('p', { class: 'hint', text: 'Claimed at ' + drinkWhen(r.givenAt) + '. Show this screen and your Udita ID at the counter now.' })));
+  }
   window.scrollTo(0, 0);
 }
 
-// ---------- the drink counter (staff tab for gate verifiers and the committee)
+// ---------- drinks list (staff tab for gate verifiers and the committee)
 function drinksTab(body) {
-  var totals = el('p', { class: 'muted', 'aria-live': 'polite' }), list = el('div');
-  var mobile = mobileInput('dk-mobile');
-  var find = el('button', { type: 'submit', class: 'full' }, 'Find');
-  function count(c) { totals.textContent = 'Drinks given: ' + c.given + ' · signed up: ' + c.registered; }
-  function look(number) {
-    return api('drink.find', { mobile: number }).then(function (r) {
-      clear(list);
-      if (!r.ok) { add(list, msg('bad', r.error)); return; }
-      count(r.counts);
-      if (!number) return;
-      if (!r.people.length) { add(list, msg('warn', 'No one has signed up with this number. Ask them to scan the drink QR code first.')); return; }
-      add(list, el('p', { class: 'hint', text: 'Match the face and the Udita ID before giving.' + (r.also.length ? ' This number is also registered as a ' + r.also.join(' and ') + '.' : '') }));
-      r.people.forEach(function (p) { add(list, drinkCard(p, r.committee, function () { return look(number); })); });
-    });
-  }
-  add(body, el('form', { class: 'card', novalidate: true, onsubmit: function (e) {
-    e.preventDefault();
-    if (!/^\d{10}$/.test(mobile.value)) { clear(list); add(list, msg('bad', 'Enter the 10-digit mobile number.')); return; }
-    busy(find, look(mobile.value));
-  } }, el('h2', { text: 'Drink counter' }), totals, el('label', { for: 'dk-mobile' }, 'Mobile number'), mobile, find));
-  add(body, list);
-  add(body, drinkListCard());
-  look('');
-}
-// Everyone signed up, newest drink first, with who served it.
-function drinkListCard() {
-  var holder = el('div'), rows = [], pick = 'given';
-  var show = el('button', { class: 'sec full', onclick: once(load) }, 'Who has got a drink?');
+  var holder = el('div', {}, el('div', { class: 'spin', text: 'Loading…' }));
+  add(body, el('button', { class: 'sec full', onclick: once(function (b) { return busy(b, load()); }) }, 'Refresh'));
+  add(body, holder);
   function load() {
-    return busy(show, api('drink.list')).then(function (r) {
+    return api('drink.list').then(function (r) {
       clear(holder);
       if (!r.ok) { add(holder, msg('bad', r.error)); return; }
-      rows = r.people; show.textContent = 'Refresh the list'; draw();
+      var card = el('div', { class: 'card' }, el('h2', { text: 'Drinks claimed: ' + r.people.length }));
+      var find = r.people.length < FIND_FROM ? null : findBox(card, 'drinks');
+      if (find) add(card, find.node);
+      if (!r.people.length) add(card, el('p', { class: 'muted', text: 'No one has claimed a drink yet.' }));
+      r.people.forEach(function (p) {
+        add(card, findable(el('div', { class: 'item' }, el('div', { class: 'grow' }, el('div', { class: 'name', text: p.name }),
+            el('div', { class: 'sub', text: p.mobile + ' · ' + drinkWhen(p.at) })),
+          r.committee ? el('button', { class: 'sec small', onclick: once(function (b) {
+            return confirmBox('Reset ' + p.name + '?', 'Only for a mistake or a test. This number will be able to claim a drink again.', 'Reset', true).then(function (y) {
+              if (y) return busy(b, api('drink.reset', { id: p.id })).then(done(function () { return load(); }));
+            });
+          }) }, 'Reset') : null), p.name, p.mobile));
+      });
+      add(holder, card);
+      if (find) find.run();
     });
   }
-  function draw() {
-    clear(holder);
-    var got = rows.filter(function (p) { return p.givenAt; }), waiting = rows.filter(function (p) { return !p.givenAt; });
-    function tab(key, text) { return el('button', { type: 'button', class: pick === key ? 'small' : 'sec small', 'aria-pressed': String(pick === key), onclick: function () { pick = key; draw(); } }, text); }
-    add(holder, el('div', { class: 'row', style: 'margin-top:12px' }, tab('given', 'Got it (' + got.length + ')'), tab('waiting', 'Not yet (' + waiting.length + ')')));
-    var list = pick === 'given' ? got : waiting;
-    if (!list.length) add(holder, el('p', { class: 'muted', text: pick === 'given' ? 'No drink has been given yet.' : 'Everyone signed up has had their drink.' }));
-    list.forEach(function (p) {
-      add(holder, el('div', { class: 'item' }, el('div', { class: 'grow' }, el('div', { class: 'name', text: p.name }),
-        el('div', { class: 'sub', text: p.mobile + (p.givenAt ? ' · ' + p.givenAt.slice(8, 10) + ' Dec ' + time12(p.givenAt.slice(11, 16)) + ' by ' + p.givenBy : '') }))));
-    });
-  }
-  return el('div', { class: 'card' }, show, holder);
-}
-function drinkCard(p, isCommitteeUser, reload) {
-  var seen = el('input', { type: 'checkbox' }), out = el('div');
-  var give = el('button', { class: 'full', disabled: true, onclick: once(function () {
-    clear(out);
-    return busy(give, api('drink.give', { id: p.id, idSeen: seen.checked })).then(function (x) {
-      if (!x.ok) { add(out, msg('bad', x.error)); return; }
-      toast('Drink given to ' + p.name); return reload();
-    });
-  }) }, 'Give drink');
-  seen.onchange = function () { give.disabled = !seen.checked; };
-  return el('div', { class: 'card' },
-    p.photo ? el('img', { class: 'preview', src: p.photo, alt: 'Photo of ' + p.name }) : el('p', { class: 'muted', text: 'No photo' }),
-    el('h2', { text: p.name }),
-    p.givenAt ? [msg('bad', 'Already given: ' + p.givenAt + ' by ' + p.givenBy + '. Do not give another.'),
-        isCommitteeUser ? el('button', { class: 'sec small', onclick: once(function (b) {
-          return confirmBox('Undo this drink?', 'Only if it was marked by mistake. ' + p.name + ' will be able to collect again.', 'Undo', true).then(function (y) {
-            if (y) return busy(b, api('drink.undo', { id: p.id })).then(done(function () { return reload(); }));
-          });
-        }) }, 'Undo (marked by mistake)') : null]
-      : [el('label', { class: 'check' }, seen, el('span', { text: 'I have seen their Udita ID' })), out, give]);
+  load();
 }
 
 // ---------- staff
