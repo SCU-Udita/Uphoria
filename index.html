@@ -108,6 +108,16 @@
   .pin { font-size:34px; font-weight:800; letter-spacing:6px; text-align:center; margin:10px 0; }
   .fix { padding:12px 0; border-top:1px solid var(--line); }
   .fix:first-child { border-top:0; }
+  .fix.mc { background:var(--card,#fff); border:1px solid var(--line); border-left:5px solid var(--line); border-radius:0 12px 12px 0; padding:10px 12px; margin:0 0 10px; }
+  .fix.mc:first-child { border-top:1px solid var(--line); }
+  .mc.done { border-left-color:#3b6d11; } .mc.live { border-left-color:#e24b4a; } .mc.called { border-left-color:#d97706; } .mc.next { border-left-color:#378add; }
+  .mc-top { display:flex; justify-content:space-between; align-items:center; gap:8px; font-size:12px; margin-bottom:6px; }
+  .mc-row { display:flex; justify-content:space-between; gap:8px; padding:3px 0; font-size:16px; }
+  .mc-row.win { font-weight:700; } .mc-row.lost { color:var(--muted); }
+  .mc-sc { font-variant-numeric:tabular-nums; white-space:nowrap; }
+  .mc-res { font-size:13px; color:var(--muted); margin-top:6px; padding-top:6px; border-top:1px solid var(--line); }
+  .mc details.more { display:inline-block; margin-left:auto; }
+  .mc details.more > summary { cursor:pointer; font-size:13px; padding:8px 4px; color:var(--muted); }
   .fix .teams { font-weight:600; }
   .actions { display:flex; gap:6px; flex-wrap:wrap; margin-top:8px; }
   .actions button { flex:none; }
@@ -186,7 +196,8 @@
   .fold > summary::after { content:''; flex:none; width:9px; height:9px; margin:0 6px 4px 0; border:solid var(--muted); border-width:0 2px 2px 0; transform:rotate(45deg); }
   .fold[open] > summary { margin-bottom:8px; }
   .fold[open] > summary::after { margin-bottom:-4px; transform:rotate(225deg); }
-  .totals th, .totals td { padding-left:4px; padding-right:4px; }
+  .totals th, .totals td { padding-left:3px; padding-right:3px; }
+  .totals td:first-child { white-space:normal; overflow-wrap:anywhere; }
   .totals tfoot td, .totals .sum { font-weight:700; }
   .teamblock summary { cursor:pointer; font-weight:700; padding:12px 0; }
   .scorecard summary { cursor:pointer; color:var(--brand-text); font-weight:600; font-size:14px; margin-top:8px; }
@@ -3153,13 +3164,14 @@ function drawSpectators(holder, r, reload) {
         });
       }) }, 'Reject'));
     }
-    if (s.hasId || s.idDeleted) add(acts, el('button', { class: 'sec small', onclick: function () { spectatorIdCheck(s, reload); } }, 'ID check'));
+    if (!s.guest && (s.hasId || s.idDeleted)) add(acts, el('button', { class: 'sec small', onclick: function () { spectatorIdCheck(s, reload); } }, 'ID check'));
     var verify = s.verify || 'Pending';
     add(card, findable(el('div', { class: 'item' }, thumb,
       el('div', { class: 'grow' }, el('div', { class: 'name', text: s.name + (s.isMe ? ' (you)' : '') }),
         el('div', { class: 'sub', text: s.spectatorId + ' · ' + s.mobile + (S.complexes.length > 1 ? ' · ' + s.complexName : '') }),
         el('div', {}, el('span', { class: 'badge ' + (s.status === 'Approved' ? 'good' : s.status === 'Rejected' ? 'bad' : 'warn'), text: s.status }), ' ',
-          el('span', { class: 'badge ' + (verify === 'Verified' ? 'good' : 'warn'), text: verify === 'Verified' ? 'ID verified' : 'ID not checked yet' })),
+          s.guest ? el('span', { class: 'badge good', text: 'Guest · no ID needed' }) : el('span', { class: 'badge ' + (verify === 'Verified' ? 'good' : 'warn'), text: verify === 'Verified' ? 'ID verified' : 'ID not checked yet' })),
+        s.guest && s.guestOf ? el('div', { class: 'sub', text: 'Guest of ' + s.guestOf }) : null,
         s.status === 'Approved' && s.approvedBy ? el('div', { class: 'sub', text: 'Approved by ' + s.approvedBy }) : null,
         s.isMe && s.status !== 'Approved' ? el('div', { class: 'sub', text: 'You can\'t approve yourself; ask the committee.' }) : null,
         acts), callButton(s.name, s.mobile)), s.name, s.mobile));
@@ -3315,6 +3327,22 @@ function loadMatches(holder, sport, getFilter) {
     holder._redraw();
   });
 }
+// Two stacked team rows with scores; the winner is bold. Cricket shows runs/wickets and who batted first.
+function matchRows(f) {
+  var sc = f.score || {}, t = f.tie, cric = f.sport === 'CRM' || f.sport === 'CRW', done = f.status === 'Done';
+  function row(side, code, name) {
+    var txt = '', tag = '';
+    if (cric && sc[side] && sc[side].runs !== undefined && !sc.walkover) {
+      txt = sc[side].runs + '/' + sc[side].wkts + ' (' + sc[side].overs + ' ov)';
+      if (sc.first) tag = sc.first === side ? 'bat 1st' : 'bat 2nd';
+    } else if (!cric && t && (f.status === 'Live' || done) && !t.walkover) txt = String(side === 'A' ? t.a : t.b);
+    var win = done && f.winner === code;
+    return el('div', { class: 'mc-row' + (win ? ' win' : done && f.winner ? ' lost' : '') },
+      el('span', {}, el('span', { class: 'dot', style: teamStyle(code), 'aria-hidden': 'true' }), name, tag ? el('small', { class: 'muted', text: ' ' + tag }) : null, win ? el('small', { class: 'muted', text: ' ✓' }) : null),
+      el('span', { class: 'mc-sc', text: txt }));
+  }
+  return el('div', { class: 'mc-rows' }, row('A', f.teamA, f.teamAName), row('B', f.teamB, f.teamBName));
+}
 function drawMatches(holder, sport, getFilter, r) {
   clear(holder);
   if (!r.ok) { add(holder, msg('bad', r.error)); return; }
@@ -3341,12 +3369,17 @@ function drawMatches(holder, sport, getFilter, r) {
     }) }, 'Undo start'));
     if (r.committee && f.final) add(acts, el('button', { class: 'danger small', onclick: function () { reopen(f, reload); } }, 'Reopen result'));
     if (r.committee) add(acts, el('button', { class: 'sec small', onclick: function () { editFixture(f, reload); } }, 'Edit'));
+    // Edit / Undo start / Reopen are rare: they sit under "More" so each card shows one main button.
+    var main = [], rare = [];
+    [].slice.call(acts.children).forEach(function (b) { (/^(Edit|Undo start|Reopen result)$/.test(b.textContent) ? rare : main).push(b); });
+    acts = el('div', { class: 'actions' }, main, rare.length ? el('details', { class: 'more' }, el('summary', { text: 'More' }), el('div', { class: 'actions' }, rare)) : null);
     var when = detailLine(f);
-    add(card, el('div', { class: 'fix' },
-      versus(f),
-      el('div', { class: 'when' }, statusBadge(f)),
-      el('div', { class: 'sub muted', text: (sport === 'ALL' ? sportName(f.sport) + ' · ' : '') + f.matchId + ' · ' + f.stage + (f.group && f.group !== 'RR' ? ' ' + f.group : '') + (when ? ' · ' + when : '') + (f.lockedBy ? ' · being entered by ' + f.lockedBy : '') }),
-      callLine(f), f.summary ? el('div', { text: f.summary }) : null, acts));
+    add(card, el('div', { class: 'fix mc ' + (f.status === 'Done' ? 'done' : f.status === 'Live' ? 'live' : f.calledAt ? 'called' : f.upNext ? 'next' : '') },
+      el('div', { class: 'mc-top' }, el('span', { class: 'muted', text: (sport === 'ALL' ? sportName(f.sport) + ' · ' : '') + f.matchId + ' · ' + f.stage + (f.group && f.group !== 'RR' ? ' ' + f.group : '') + (when ? ' · ' + when : '') }), statusBadge(f)),
+      matchRows(f),
+      f.status === 'Done' && f.summary ? el('div', { class: 'mc-res', text: f.summary }) : null,
+      f.lockedBy ? el('div', { class: 'sub muted', text: 'Being entered by ' + f.lockedBy }) : null,
+      callLine(f), acts));
   });
   add(holder, card);
   if (r.committee && sport !== 'ALL') add(holder, el('div', { class: 'card' }, el('h2', { text: 'Awards' }), el('p', { class: 'hint', text: 'Individual awards (cricket awards, or a Table Tennis / Tennis MVP decision).' }), el('button', { class: 'sec', onclick: function () { awardsEditor(sport, function () { loadMatches(holder, sport, getFilter); }); } }, 'Enter awards')));
@@ -3568,15 +3601,34 @@ function quickCricket(f, reload) {
   modal(function (s, close) {
     var A = f.teamAName, B = f.teamBName, pv = f.score || {}, ins = {};
     function box(side, key, type, ph, label) {
+      if (ins[side + key]) return ins[side + key];   // the same input moves when the batting order changes, so nothing typed is lost
       var x = (pv[side] || {})[key];
       var i = el('input', { type: 'text', inputmode: type, value: x === undefined ? '' : x, placeholder: ph, 'aria-label': (side === 'A' ? A : B) + ' ' + label, autocomplete: 'off', oninput: preview });
       ins[side + key] = i; return i;
     }
-    var grid = el('div', { style: 'display:grid;grid-template-columns:76px 1fr 1fr;gap:8px;align-items:center;margin:10px 0' },
-      el('span'), el('b', { text: A, style: 'text-align:center' }), el('b', { text: B, style: 'text-align:center' }),
-      el('span', { class: 'muted', text: 'Runs' }), box('A', 'runs', 'numeric', '0', 'runs'), box('B', 'runs', 'numeric', '0', 'runs'),
-      el('span', { class: 'muted', text: 'Wickets' }), box('A', 'wkts', 'numeric', '0', 'wickets'), box('B', 'wkts', 'numeric', '0', 'wickets'),
-      el('span', { class: 'muted', text: 'Overs' }), box('A', 'overs', 'decimal', '7.4', 'overs'), box('B', 'overs', 'decimal', '7.4', 'overs'));
+    // Who batted first decides the order of the two innings blocks and how the win is worded (by runs / by wickets).
+    var first = pv.first === 'A' || pv.first === 'B' ? pv.first : '';
+    var firstBtns = {};
+    var firstRow = el('div', { class: 'seg', role: 'group', 'aria-label': 'Batted first' }, ['A', 'B'].map(function (sd) {
+      return firstBtns[sd] = el('button', { type: 'button', style: 'flex:1;padding:10px 6px', onclick: function () { first = sd; layout(); preview(); } }, (sd === 'A' ? A : B));
+    }));
+    function inningsBlock(side, n) {
+      var nm = side === 'A' ? A : B;
+      return el('div', { style: 'border:1px solid var(--line,#d9dee3);border-radius:10px;padding:10px;margin:8px 0' },
+        el('div', { style: 'font-weight:700;margin-bottom:6px' }, el('span', { class: 'dot', style: teamStyle(side === 'A' ? f.teamA : f.teamB), 'aria-hidden': 'true' }), nm, el('span', { class: 'muted', style: 'font-weight:400', text: ' · ' + (n === 1 ? 'batted 1st' : 'batted 2nd (chasing)') })),
+        el('div', { style: 'display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px' },
+          el('label', { class: 'muted' }, 'Runs', box(side, 'runs', 'numeric', '0', 'runs')),
+          el('label', { class: 'muted' }, 'Wickets', box(side, 'wkts', 'numeric', '0', 'wickets')),
+          el('label', { class: 'muted' }, 'Overs', box(side, 'overs', 'decimal', '7.4', 'overs'))));
+    }
+    var grid = el('div', { style: 'margin:10px 0' });
+    function layout() {
+      ['A', 'B'].forEach(function (sd) { firstBtns[sd].className = first === sd ? '' : 'sec'; firstBtns[sd].setAttribute('aria-pressed', String(first === sd)); });
+      clear(grid);
+      if (!first) { add(grid, el('p', { class: 'muted', text: 'Pick the team that batted first to enter the scores.' })); return; }
+      var second = first === 'A' ? 'B' : 'A';
+      add(grid, [inningsBlock(first, 1), inningsBlock(second, 2)]);
+    }
     var tie = el('select', { onchange: preview }, opt('', 'Pick the super over winner'), opt('A', A + ' won the super over'), opt('B', B + ' won the super over'));
     if (pv.tieWinner) tie.value = pv.tieWinner;
     var tieBox = el('div', {}, field('Runs are level', tie));
@@ -3589,18 +3641,22 @@ function quickCricket(f, reload) {
     function num(k) { var v = ins[k].value.trim(); return /^\d+$/.test(v) ? Number(v) : null; }
     function summaryText() {
       if (wo.value) return (wo.value === 'A' ? A : B) + ' wins by walkover';
-      var ra = num('Aruns'), rb = num('Bruns');
+      var ra = num('Aruns'), rb = num('Bruns'), wa = num('Awkts'), wb = num('Bwkts');
       tieBox.style.display = ra !== null && ra === rb ? '' : 'none';
-      if (ra === null || rb === null) return '';
+      if (!first || ra === null || rb === null) return '';
       if (ra === rb) return tie.value ? (tie.value === 'A' ? A : B) + ' won the super over' : 'Scores are level: pick the super over winner';
-      return (ra > rb ? A : B) + ' won by ' + Math.abs(ra - rb) + ' runs';
+      var win = ra > rb ? 'A' : 'B';
+      if (win === first) return (win === 'A' ? A : B) + ' won by ' + Math.abs(ra - rb) + ' runs';
+      var w = win === 'A' ? wa : wb, left = w === null ? null : f.wktsAllOut - w;
+      return (win === 'A' ? A : B) + ' won' + (left === null || left < 0 ? ' (chasing)' : ' by ' + left + ' wicket' + (left === 1 ? '' : 's'));
     }
     function preview() { var t = summaryText(); line.textContent = t; line.style.display = t ? '' : 'none'; grid.style.opacity = wo.value ? '.4' : ''; }
     function getScore() {
-      return { walkover: wo.value, tieWinner: tie.value, A: { runs: ins.Aruns.value.trim(), wkts: ins.Awkts.value.trim(), overs: ins.Aovers.value.trim() }, B: { runs: ins.Bruns.value.trim(), wkts: ins.Bwkts.value.trim(), overs: ins.Bovers.value.trim() } };
+      return { walkover: wo.value, tieWinner: tie.value, first: first, A: { runs: ins.Aruns.value.trim(), wkts: ins.Awkts.value.trim(), overs: ins.Aovers.value.trim() }, B: { runs: ins.Bruns.value.trim(), wkts: ins.Bwkts.value.trim(), overs: ins.Bovers.value.trim() } };
     }
     save.onclick = once(function () {
       clear(out);
+      if (!wo.value && !first) { add(out, msg('bad', 'Pick which team batted first.')); return; }
       var t = summaryText();
       return confirmBox('Save the final result?', (t ? t + '. ' : '') + 'Once saved, it is locked. Only the organizing committee can reopen it.', 'Save').then(function (y) {
         if (!y) return;
@@ -3610,8 +3666,10 @@ function quickCricket(f, reload) {
       });
     });
     add(s, [el('h2', { text: A + ' vs ' + B }), el('p', { class: 'muted', text: f.matchId + ' · ' + f.overs + ' overs a side · copy the totals from CricHeroes' }),
+      el('div', { class: 'muted', style: 'font-weight:700;margin-top:10px', text: 'Who batted first?' }), firstRow,
       grid, tieBox, line, more, out, el('div', { class: 'row', style: 'margin-top:12px' }, el('button', { class: 'sec', onclick: close }, 'Cancel'), save)]);
-    preview();
+    ['A', 'B'].forEach(function (sd) { box(sd, 'runs', 'numeric', '0', 'runs'); box(sd, 'wkts', 'numeric', '0', 'wickets'); box(sd, 'overs', 'decimal', '7.4', 'overs'); });
+    layout(); preview();
   });
 }
 
@@ -3811,22 +3869,23 @@ function committeeTab(body) {
     // Each row and column is added up. The sport columns count entries, so the line under the table counts people once.
     function n(v, sum) { return el('td', { class: sum ? 'n sum' : 'n', text: String(v) }); }
     function entries(c, s) { return st.counts[c + '|' + s] || 0; }
-    var colTotals = S.sports.map(function () { return 0; }), allPending = 0, allEntries = 0;
+    var colTotals = S.sports.map(function () { return 0; }), allPending = 0, allEntries = 0, allPlayers = 0, allSpec = 0, allGuests = 0;
     var bodyRows = S.complexes.map(function (c) {
-      var rowTotal = 0, pend = st.pending[c.code] || 0;
+      var rowTotal = 0, pend = st.pending[c.code] || 0, ppl = (st.playersBy || {})[c.code] || 0, sp = (st.spectatorsBy || {})[c.code] || 0, gu = (st.guestsBy || {})[c.code] || 0;
       var cells = S.sports.map(function (s, i) {
         if (c.sports.indexOf(s.code) < 0) return n('–');
         var v = entries(c.code, s.code); rowTotal += v; colTotals[i] += v; return n(v);
       });
-      allPending += pend; allEntries += rowTotal;
-      return el('tr', {}, el('td', {}, el('span', { class: 'dot', style: teamStyle(c.code), 'aria-hidden': 'true' }), c.name), cells, n(pend), n(rowTotal, true));
+      allPending += pend; allEntries += rowTotal; allPlayers += ppl; allSpec += sp; allGuests += gu;
+      return el('tr', {}, el('td', {}, el('span', { class: 'dot', style: teamStyle(c.code), 'aria-hidden': 'true' }), c.name), cells, n(ppl, true), n(sp), n(pend));
     });
-    var tbl = el('table', { class: 'totals' }, el('thead', {}, el('tr', {}, el('th', { text: 'Complex' }), S.sports.map(function (s) { return el('th', { class: 'n', text: s.code }); }), el('th', { class: 'n', text: 'Pending' }), el('th', { class: 'n', text: 'Total' }))),
+    var tbl = el('table', { class: 'totals' }, el('thead', {}, el('tr', {}, el('th', { text: 'Complex' }), S.sports.map(function (s) { return el('th', { class: 'n', text: s.code }); }), el('th', { class: 'n', text: 'Players' }), el('th', { class: 'n', title: 'Spectators', text: 'Spec.' }), el('th', { class: 'n', title: 'Players not yet approved', text: 'Pend.' }))),
       el('tbody', {}, bodyRows),
-      el('tfoot', {}, el('tr', {}, el('td', { text: 'Total' }), colTotals.map(function (v) { return n(v); }), n(allPending), n(allEntries))));
+      el('tfoot', {}, el('tr', {}, el('td', { text: 'Total' }), colTotals.map(function (v) { return n(v); }), n(allPlayers), n(allSpec), n(allPending))));
+    var multi = allEntries - allPlayers;
     add(body, el('div', { class: 'card' }, el('h2', { text: 'Registrations' }), el('div', { style: 'overflow-x:auto' }, tbl),
-      st.players === undefined ? null : el('p', { style: 'font-weight:700;margin:10px 0 0', text: 'Players registered: ' + st.players }),
-      el('p', { class: 'hint', text: 'Total adds up the sport columns, so someone playing two sports is counted twice there and once in "Players registered". Pending = registered but not yet approved by their complex lead.' })));
+      el('p', { style: 'font-weight:700;margin:10px 0 0', text: allPlayers + ' players · ' + allSpec + ' spectators' + (allGuests ? ' (' + allGuests + ' are players\' guests)' : '') }),
+      el('p', { class: 'hint', text: 'Sport columns count entries: ' + allEntries + ' entries from ' + allPlayers + ' players' + (multi > 0 ? ', because ' + multi + ' play more than one sport and show in each column' : '') + '. Players and Spectators count people once (spectators: pending and approved, not rejected). Pending = players not yet approved by their complex lead.' })));
 
     // staff
     // Staff are added by mobile number: one person, or a pasted list. The role exists at once; a lead's or committee member's powers
