@@ -3505,7 +3505,7 @@ function scoreEditor(f, reload) {
         ['S1', 'D', 'S2'].forEach(function (slot) {
           var label = slot === 'S1' ? 'Singles 1' : slot === 'D' ? 'Doubles' : 'Singles 2';
           add(s, [el('h3', { text: label }), el('div', { class: 'hint', text: A + ': ' + names(f.teamA, slot) + ' · ' + B + ': ' + names(f.teamB, slot) }),
-            slot === 'S2' ? el('div', { class: 'hint', text: 'If the tie is already 2-0 it is won. Leave this blank, or if they play for fun, enter it: it is shown as a friendly and does not count.' }) : null,
+            slot === 'S2' ? el('div', { class: 'hint', text: 'Always played, even if the tie is already 2-0. It counts: each rubber won is a point.' }) : null,
             el('div', { class: 'games', 'aria-hidden': 'true' }, el('span'), el('b', { text: A }), el('b', { text: B }))]);
           inputs[slot] = [];
           for (var i = 0; i < r.games; i++) {
